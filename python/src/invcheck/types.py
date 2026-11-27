@@ -1,94 +1,155 @@
+"""Zero-dependency data structures for invcheck."""
+
 from dataclasses import dataclass, field
-from typing import Dict, List, Optional, Any
+from decimal import Decimal
+from enum import Enum
+from typing import Any, Dict, List, Optional
+
+
+class Severity(str, Enum):
+    CRITICAL = "CRITICAL"
+    WARNING = "WARNING"
+    INFO = "INFO"
 
 
 @dataclass
-class NormalizedLineItem:
-    quantity: float
-    unit_price: float
-    line_total: float
-    id: Optional[str] = None
-    description: Optional[str] = None
-    discount_rate: Optional[float] = None
-    discount_amount: Optional[float] = None
-    tax_rate: Optional[float] = None
-    tax_amount: Optional[float] = None
-    raw: Dict[str, Any] = field(default_factory=dict)
+class LineItem:
+    description: str = "Line Item"
+    quantity: Decimal = Decimal("1.0")
+    unit_price: Decimal = Decimal("0.0")
+    line_total: Decimal = Decimal("0.0")
+    tax_rate: Optional[Decimal] = None
+    tax_amount: Optional[Decimal] = None
+    discount: Decimal = Decimal("0.0")
+    source_path: Optional[str] = None
+    parse_status: str = "PARSED"
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            "description": self.description,
+            "quantity": float(self.quantity),
+            "unit_price": float(self.unit_price),
+            "line_total": float(self.line_total),
+            "tax_rate": float(self.tax_rate) if self.tax_rate is not None else None,
+            "tax_amount": float(self.tax_amount) if self.tax_amount is not None else None,
+            "discount": float(self.discount)
+        }
 
 
 @dataclass
-class NormalizedTaxBracket:
-    rate: float
-    basis: float
-    amount: float
+class CanonicalInvoice:
+    invoice_number: Optional[str] = None
+    invoice_date: Optional[str] = None
+    due_date: Optional[str] = None
+    currency: str = "USD"
+    supplier_name: Optional[str] = None
+    supplier_vat: Optional[str] = None
+    supplier_iban: Optional[str] = None
+    customer_name: Optional[str] = None
+    customer_vat: Optional[str] = None
+    line_items: List[LineItem] = field(default_factory=list)
+    subtotal: Decimal = Decimal("0.0")
+    tax_total: Decimal = Decimal("0.0")
+    shipping_amount: Decimal = Decimal("0.0")
+    discount_total: Decimal = Decimal("0.0")
+    grand_total: Decimal = Decimal("0.0")
+    amount_paid: Decimal = Decimal("0.0")
+    amount_due: Optional[Decimal] = None
+    tax_brackets: List[Dict[str, Decimal]] = field(default_factory=list)
+    field_evidence: Dict[str, Dict[str, Any]] = field(default_factory=dict)
+    compliance_profile: str = "generic"
+    raw_payload: Optional[Dict[str, Any]] = None
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            "invoice_number": self.invoice_number,
+            "invoice_date": self.invoice_date,
+            "due_date": self.due_date,
+            "currency": self.currency,
+            "supplier_name": self.supplier_name,
+            "supplier_vat": self.supplier_vat,
+            "supplier_iban": self.supplier_iban,
+            "customer_name": self.customer_name,
+            "customer_vat": self.customer_vat,
+            "line_items": [i.to_dict() for i in self.line_items],
+            "subtotal": float(self.subtotal),
+            "tax_total": float(self.tax_total),
+            "shipping_amount": float(self.shipping_amount),
+            "discount_total": float(self.discount_total),
+            "grand_total": float(self.grand_total),
+            "amount_paid": float(self.amount_paid),
+            "amount_due": float(self.amount_due) if self.amount_due is not None else None
+        }
 
 
 @dataclass
-class Identifiers:
-    iban: Optional[str] = None
-    vat_id: Optional[str] = None
-    ein: Optional[str] = None
-    abn: Optional[str] = None
-
-
-@dataclass
-class NormalizedInvoice:
-    items: List[NormalizedLineItem]
-    tax_brackets: List[NormalizedTaxBracket]
-    identifiers: Identifiers
-    invoice_id: Optional[str] = None
-    currency: Optional[str] = None
-    subtotal: Optional[float] = None
-    tax_total: Optional[float] = None
-    grand_total: Optional[float] = None
-    shipping_amount: Optional[float] = None
-    discount_amount: Optional[float] = None
-    amount_paid: Optional[float] = None
-    amount_due: Optional[float] = None
-    raw: Dict[str, Any] = field(default_factory=dict)
-
-
-@dataclass
-class ValidationError:
-    code: str
+class VerificationIssue:
+    rule_id: str
     field: str
-    severity: str
+    severity: Severity
     message: str
-    expected: Optional[Any] = None
-    actual: Optional[Any] = None
-    discrepancy: Optional[float] = None
+    expected: Optional[str] = None
+    actual: Optional[str] = None
+    difference: Optional[Decimal] = None
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            "rule_id": self.rule_id,
+            "field": self.field,
+            "severity": self.severity.value,
+            "message": self.message,
+            "expected": self.expected,
+            "actual": self.actual,
+            "difference": float(self.difference) if self.difference is not None else None
+        }
 
 
 @dataclass
-class VerificationSummary:
-    computed_subtotal: float
-    computed_tax_total: float
-    computed_grand_total: float
-    extracted_grand_total: Optional[float]
-    reconciled: bool
-
-
-@dataclass
-class VerificationReport:
+class VerificationResult:
     is_valid: bool
-    score: int
-    errors: List[ValidationError]
-    warnings: List[ValidationError]
-    summary: VerificationSummary
+    risk_score: int
+    critical_errors: int
+    warnings: int
+    issues: List[VerificationIssue] = field(default_factory=list)
+    repaired_invoice: Optional[CanonicalInvoice] = None
+    fixes_applied: List[str] = field(default_factory=list)
+    patches: List[Dict[str, Any]] = field(default_factory=list)
+    status_gates: Dict[str, str] = field(default_factory=dict)
 
+    @property
+    def summary(self) -> str:
+        status = "PASSED" if self.is_valid else "FAILED"
+        return (
+            f"Status: {status} | Risk Score: {self.risk_score}/100 | "
+            f"Errors: {self.critical_errors} | Warnings: {self.warnings} | "
+            f"Fixes Applied: {len(self.fixes_applied)}"
+        )
 
-@dataclass
-class FieldChange:
-    field: str
-    old_value: Any
-    new_value: Any
-    reason: str
-    confidence: float
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            "is_valid": self.is_valid,
+            "risk_score": self.risk_score,
+            "critical_errors": self.critical_errors,
+            "warnings": self.warnings,
+            "issues": [i.to_dict() for i in self.issues],
+            "fixes_applied": self.fixes_applied,
+            "patches": self.patches,
+            "status_gates": self.status_gates,
+            "repaired_invoice": self.repaired_invoice.to_dict() if self.repaired_invoice else None
+        }
 
-
-@dataclass
-class RepairResult:
-    repaired: Dict[str, Any]
-    normalized: NormalizedInvoice
-    changes: List[FieldChange]
-    was_repaired: bool
+    def to_reflection_prompt(self) -> str:
+        """Generate structured feedback to feed back into an LLM self-correction loop."""
+        if self.is_valid and not self.issues:
+            return "The extracted invoice data is mathematically and legally valid."
+        lines = [
+            "CRITICAL: The invoice data extracted contained mathematical or compliance violations.",
+            "Please review the following issues and re-extract or correct the JSON payload:"
+        ]
+        for issue in self.issues:
+            lines.append(f"- [{issue.severity.value}] Field '{issue.field}': {issue.message}")
+        if self.fixes_applied:
+            lines.append("Suggested automated corrections:")
+            for fix in self.fixes_applied:
+                lines.append(f"  * {fix}")
+        return "\n".join(lines)

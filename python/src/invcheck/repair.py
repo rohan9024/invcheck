@@ -1,138 +1,60 @@
+"""Safe, deterministic invoice repair with dry-run JSON Patch output."""
+
 import copy
-from decimal import Decimal
+from decimal import Decimal, ROUND_HALF_UP
 from typing import Any, Dict, List
-from .types import FieldChange, RepairResult
-from .decimal_ops import to_decimal, round_decimal
+
 from .normalizer import normalize_invoice
 
+def _round(value: Decimal) -> Decimal:
+    return value.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
 
-def repair_invoice(
-    raw_input: Dict[str, Any],
-    tolerance: float = 0.01,
-    rounding_mode: str = "HALF_UP"
-) -> RepairResult:
-    norm = normalize_invoice(raw_input)
-    changes: List[FieldChange] = []
+def _patch(path: str, value: Any, old: Any, reason: str, classification: str) -> Dict[str, Any]:
+    return {"op": "replace", "path": path, "value": value, "old_value": old, "reason": reason, "classification": classification}
+
+def suggest_patches(raw_input: Dict[str, Any], tolerance: float = 0.01) -> List[Dict[str, Any]]:
+    """Return RFC-6902-like patches without mutating the input."""
+    invoice = normalize_invoice(raw_input)
     tol = Decimal(str(tolerance))
-    repaired = copy.deepcopy(raw_input)
+    patches: List[Dict[str, Any]] = []
+    subtotal = Decimal("0")
+    for idx, item in enumerate(invoice.line_items):
+        expected = _round(item.quantity * item.unit_price - item.discount)
+        subtotal += expected if abs(expected - item.line_total) > tol else item.line_total
+        if abs(expected - item.line_total) > tol:
+            patches.append(_patch(f"/line_items/{idx}/line_total", str(expected), str(item.line_total), "Recalculated quantity × unit price − discount", "EXACT"))
+    subtotal = _round(subtotal)
+    if invoice.line_items and abs(subtotal - invoice.subtotal) > tol:
+        patches.append(_patch("/subtotal", str(subtotal), str(invoice.subtotal), "Summed verified line totals", "DERIVED"))
+    expected_grand = _round(subtotal + invoice.tax_total + invoice.shipping_amount - invoice.discount_total)
+    if invoice.grand_total and abs(expected_grand - invoice.grand_total) > tol:
+        patches.append(_patch("/grand_total", str(expected_grand), str(invoice.grand_total), "Reconciled subtotal + tax + shipping − discount", "DERIVED"))
+    if invoice.amount_due is not None:
+        expected_due = _round(invoice.grand_total - invoice.amount_paid)
+        if abs(expected_due - invoice.amount_due) > tol:
+            patches.append(_patch("/amount_due", str(expected_due), str(invoice.amount_due), "Reconciled total − amount paid", "DERIVED"))
+    return patches
 
-    # 1. Line Items Repair
-    running_subtotal = Decimal("0.00")
-    for idx, item in enumerate(norm.items):
-        qty = to_decimal(item.quantity)
-        price = to_decimal(item.unit_price)
-        current_total = to_decimal(item.line_total)
+def apply_patches(raw_input: Dict[str, Any], patches: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """Apply only explicitly supplied patches to a deep copy."""
+    result = copy.deepcopy(raw_input)
+    for change in patches:
+        path = change["path"]
+        if not path.startswith("/"):
+            raise ValueError(f"Invalid JSON pointer: {path}")
+        parts = [p.replace("~1", "/").replace("~0", "~") for p in path[1:].split("/")]
+        target: Any = result
+        for part in parts[:-1]:
+            target = target[int(part)] if isinstance(target, list) else target[part]
+        key = parts[-1]
+        if isinstance(target, list): target[int(key)] = change["value"]
+        else: target[key] = change["value"]
+    return result
 
-        exp = qty * price
-        if item.discount_rate and item.discount_rate > 0:
-            exp *= (Decimal("1.0") - (to_decimal(item.discount_rate) / Decimal("100.0")))
-        elif item.discount_amount:
-            exp -= to_decimal(item.discount_amount)
-        exp = round_decimal(exp, 2, rounding_mode)
-
-        if abs(exp - current_total) > tol:
-            diff = abs(exp - current_total)
-            conf = 0.99 if diff <= Decimal("0.03") else 0.85
-            changes.append(
-                FieldChange(
-                    field=f"items[{idx}].line_total",
-                    old_value=item.line_total,
-                    new_value=float(exp),
-                    reason=f"Reconciled line_total = qty({item.quantity}) * price({item.unit_price})",
-                    confidence=conf,
-                )
-            )
-            item.line_total = float(exp)
-            _update_in_payload(repaired, ["items", "line_items", "lines"], idx, ["line_total", "total", "amount"], float(exp))
-
-        running_subtotal += to_decimal(item.line_total)
-
-    running_subtotal = round_decimal(running_subtotal, 2, rounding_mode)
-
-    # 2. Subtotal Repair
-    if norm.subtotal is not None:
-        cur_sub = round_decimal(to_decimal(norm.subtotal), 2, rounding_mode)
-        if abs(cur_sub - running_subtotal) > tol:
-            changes.append(
-                FieldChange(
-                    field="subtotal",
-                    old_value=norm.subtotal,
-                    new_value=float(running_subtotal),
-                    reason="Recalculated subtotal as exact sum of line totals",
-                    confidence=0.98,
-                )
-            )
-            norm.subtotal = float(running_subtotal)
-            _set_in_payload(repaired, ["subtotal", "sub_total", "SubTotal"], float(running_subtotal))
-    else:
-        norm.subtotal = float(running_subtotal)
-        _set_in_payload(repaired, ["subtotal"], float(running_subtotal))
-
-    # 3. Grand Total Repair
-    running_grand = to_decimal(norm.subtotal)
-    if norm.tax_total is not None:
-        running_grand += to_decimal(norm.tax_total)
-    if norm.shipping_amount is not None:
-        running_grand += to_decimal(norm.shipping_amount)
-    if norm.discount_amount is not None:
-        running_grand -= to_decimal(norm.discount_amount)
-    running_grand = round_decimal(running_grand, 2, rounding_mode)
-
-    if norm.grand_total is not None:
-        cur_grand = round_decimal(to_decimal(norm.grand_total), 2, rounding_mode)
-        if abs(cur_grand - running_grand) > tol:
-            changes.append(
-                FieldChange(
-                    field="grand_total",
-                    old_value=norm.grand_total,
-                    new_value=float(running_grand),
-                    reason="Reconciled grand total = subtotal + tax + shipping - discounts",
-                    confidence=0.99,
-                )
-            )
-            norm.grand_total = float(running_grand)
-            _set_in_payload(repaired, ["grand_total", "total", "total_amount", "InvoiceTotal"], float(running_grand))
-
-    # 4. IBAN Format Sanitization
-    if norm.identifiers.iban:
-        clean_iban = norm.identifiers.iban.upper().replace(" ", "").replace("-", "")
-        if clean_iban != norm.identifiers.iban:
-            changes.append(
-                FieldChange(
-                    field="identifiers.iban",
-                    old_value=norm.identifiers.iban,
-                    new_value=clean_iban,
-                    reason="Standardized IBAN formatting",
-                    confidence=1.0,
-                )
-            )
-            norm.identifiers.iban = clean_iban
-            _set_in_payload(repaired, ["iban", "bank_account", "IBAN"], clean_iban)
-
-    return RepairResult(
-        repaired=repaired,
-        normalized=norm,
-        changes=changes,
-        was_repaired=len(changes) > 0,
-    )
-
-
-def _update_in_payload(root: Dict[str, Any], arr_keys: List[str], idx: int, field_keys: List[str], val: Any) -> None:
-    for ak in arr_keys:
-        if ak in root and isinstance(root[ak], list) and idx < len(root[ak]):
-            target = root[ak][idx]
-            if isinstance(target, dict):
-                for fk in field_keys:
-                    if fk in target:
-                        target[fk] = val
-                        return
-                target[field_keys[0]] = val
-                return
-
-
-def _set_in_payload(root: Dict[str, Any], keys: List[str], val: Any) -> None:
-    for k in keys:
-        if k in root:
-            root[k] = val
-            return
-    root[keys[0]] = val
+def repair_invoice(raw_input: Dict[str, Any], tolerance: float = 0.01, mode: str = "suggest") -> Dict[str, Any]:
+    """Return dry-run patches by default; apply only when mode='apply'."""
+    if mode not in {"suggest", "apply"}:
+        raise ValueError("mode must be 'suggest' or 'apply'")
+    patches = suggest_patches(raw_input, tolerance)
+    repaired = apply_patches(raw_input, patches) if mode == "apply" else copy.deepcopy(raw_input)
+    return {"mode": mode, "patches": patches, "repaired": repaired, "was_repaired": bool(patches)}

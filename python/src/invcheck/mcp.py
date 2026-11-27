@@ -1,53 +1,30 @@
+"""Minimal MCP stdio server with no runtime dependencies."""
+import json
+import sys
 from typing import Any, Dict
-from .normalizer import normalize_invoice
-from .arithmetic import verify_normalized_invoice
 from .repair import repair_invoice
 
 MCP_TOOLS = [
-    {
-        "name": "invcheck_verify",
-        "description": "Verifies invoice extraction JSON for arithmetic correctness and checksums.",
-        "inputSchema": {
-            "type": "object",
-            "properties": {
-                "invoice_json": {"type": "object"},
-                "tolerance": {"type": "number", "default": 0.01}
-            },
-            "required": ["invoice_json"]
-        }
-    },
-    {
-        "name": "invcheck_repair",
-        "description": "Auto-repairs rounding drift and mismatched totals in extracted invoice JSON.",
-        "inputSchema": {
-            "type": "object",
-            "properties": {
-                "invoice_json": {"type": "object"}
-            },
-            "required": ["invoice_json"]
-        }
-    }
+    {"name": "invcheck_verify", "description": "Verify invoice arithmetic and compliance.", "inputSchema": {"type": "object", "properties": {"invoice_json": {"type": "object"}}, "required": ["invoice_json"]}},
+    {"name": "invcheck_repair", "description": "Suggest safe RFC-6902 invoice patches.", "inputSchema": {"type": "object", "properties": {"invoice_json": {"type": "object"}, "mode": {"enum": ["suggest", "apply"]}}, "required": ["invoice_json"]}},
 ]
 
-def handle_mcp_call(tool_name: str, args: Dict[str, Any]) -> Any:
-    invoice_data = args.get("invoice_json", {})
-    tolerance = float(args.get("tolerance", 0.01))
+def handle_mcp_call(name: str, args: Dict[str, Any]) -> Any:
+    from . import verify
+    payload = args.get("invoice_json", {})
+    if name == "invcheck_verify": return verify(payload).to_dict()
+    if name == "invcheck_repair": return repair_invoice(payload, mode=args.get("mode", "suggest"))
+    raise ValueError(f"Unknown MCP tool: {name}")
 
-    if tool_name == "invcheck_verify":
-        norm = normalize_invoice(invoice_data)
-        rep = verify_normalized_invoice(norm, tolerance=tolerance)
-        return {
-            "isValid": rep.is_valid,
-            "score": rep.score,
-            "errors": [e.__dict__ for e in rep.errors],
-            "warnings": [w.__dict__ for w in rep.warnings],
-            "summary": rep.summary.__dict__
-        }
-    elif tool_name == "invcheck_repair":
-        res = repair_invoice(invoice_data, tolerance=tolerance)
-        return {
-            "repaired": res.repaired,
-            "changes": [c.__dict__ for c in res.changes],
-            "wasRepaired": res.was_repaired
-        }
-    raise ValueError(f"Unknown MCP tool: {tool_name}")
+def serve_stdio() -> None:
+    for line in sys.stdin:
+        try:
+            req = json.loads(line)
+            method = req.get("method")
+            if method == "initialize": result = {"protocolVersion": "2025-06-18", "capabilities": {"tools": {}}, "serverInfo": {"name": "invcheck", "version": "1.1.0"}}
+            elif method == "tools/list": result = {"tools": MCP_TOOLS}
+            elif method == "tools/call": result = handle_mcp_call(req["params"]["name"], req["params"].get("arguments", {}))
+            else: result = {}
+            print(json.dumps({"jsonrpc": "2.0", "id": req.get("id"), "result": result}, default=str), flush=True)
+        except Exception as exc:
+            print(json.dumps({"jsonrpc": "2.0", "id": None, "error": {"code": -32603, "message": str(exc)}}), flush=True)

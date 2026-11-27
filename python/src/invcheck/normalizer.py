@@ -1,124 +1,291 @@
+"""Universal smart ingestion engine supporting AWS Textract, Azure Doc AI, LLMs, and XML."""
+
+import json
 import re
-from typing import Any, Dict, List, Optional
-from .types import NormalizedInvoice, NormalizedLineItem, NormalizedTaxBracket, Identifiers
+import xml.etree.ElementTree as ET
+from decimal import Decimal, InvalidOperation
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Union
+
+from invcheck.types import CanonicalInvoice, LineItem
+
+ALIASES = {
+    "invoice_number": ["invoice_number", "invoice_id", "inv_no", "inv_num", "bill_no", "facture_no", "document_id"],
+    "invoice_date": ["invoice_date", "inv_date", "bill_date", "issue_date", "date"],
+    "due_date": ["due_date", "payment_due_date", "payment_date", "payable_by"],
+    "currency": ["currency", "curr", "currency_code", "doc_currency"],
+    "supplier_name": ["supplier_name", "vendor_name", "seller_name", "biller", "company_name", "vendor"],
+    "supplier_vat": ["supplier_vat", "vendor_vat", "vat_number", "tax_id", "gstin", "vat_id"],
+    "supplier_iban": ["supplier_iban", "iban", "bank_account", "account_number"],
+    "customer_name": ["customer_name", "buyer_name", "client_name", "bill_to_name"],
+    "customer_vat": ["customer_vat", "buyer_vat", "client_vat", "customer_tax_id"],
+    "subtotal": ["subtotal", "sub_total", "net_amount", "net_total", "taxable_amount", "base_amount"],
+    "tax_total": ["tax_total", "tax_amount", "vat_amount", "total_tax", "vat_total", "taxes"],
+    "discount_total": ["discount_total", "discount", "rebate", "allowance"],
+    "shipping_amount": ["shipping_amount", "shipping", "freight", "delivery_fee"],
+    "grand_total": ["grand_total", "total", "total_amount", "gross_amount", "invoice_total", "amount_due_total"],
+    "amount_paid": ["amount_paid", "paid_amount", "deposit"],
+    "amount_due": ["amount_due", "balance_due", "net_payable", "due_amount"],
+    "line_items": ["line_items", "items", "lines", "invoice_items", "products"]
+}
 
 
-def parse_clean_number(val: Any) -> Optional[float]:
-    if val is None or val == "":
-        return None
+def clean_decimal(val: Any, default: str = "0.0") -> Decimal:
+    """Robust string to Decimal converter handling currency symbols, spaces, and EU commas."""
+    if val is None:
+        return Decimal(default)
     if isinstance(val, (int, float)):
-        return float(val)
+        return Decimal(str(val))
+    if isinstance(val, Decimal):
+        return val
 
     s = str(val).strip()
     if not s:
-        return None
+        return Decimal(default)
 
-    cleaned = re.sub(r"[^0-9.,-]", "", s)
-    if "," in cleaned and "." in cleaned:
-        if cleaned.rfind(",") > cleaned.rfind("."):
-            cleaned = cleaned.replace(".", "").replace(",", ".")
+    # Strip currency signs & non-numeric noise
+    s = re.sub(r"[^\d,\.\-]", "", s)
+    if not s or s == "-":
+        return Decimal(default)
+
+    if "," in s and "." in s:
+        if s.rfind(",") > s.rfind("."):  # German/EU format: 1.250,50
+            s = s.replace(".", "").replace(",", ".")
+        else:  # US/UK format: 1,250.50
+            s = s.replace(",", "")
+    elif "," in s and "." not in s:
+        parts = s.split(",")
+        if len(parts) == 2 and len(parts[1]) in (2, 3):
+            s = s.replace(",", ".")
         else:
-            cleaned = cleaned.replace(",", "")
-    elif "," in cleaned and "." not in cleaned:
-        cleaned = cleaned.replace(",", ".")
+            s = s.replace(",", "")
 
     try:
-        return float(cleaned)
-    except ValueError:
-        return None
+        return Decimal(s)
+    except InvalidOperation:
+        return Decimal(default)
 
 
-def find_value(obj: Dict[str, Any], aliases: List[str]) -> Any:
-    lower_map = {re.sub(r"[^a-z0-9]", "", k.lower()): v for k, v in obj.items()}
-    for alias in aliases:
-        clean_alias = re.sub(r"[^a-z0-9]", "", alias.lower())
-        if clean_alias in lower_map:
-            v = lower_map[clean_alias]
-            if isinstance(v, dict) and "value" in v:
-                return v["value"]
-            return v
+def _find_key(data: Dict[str, Any], candidates: List[str]) -> Optional[str]:
+    for c in candidates:
+        if c in data:
+            return c
+    clean_map = {re.sub(r"[\s\-_]+", "", k.lower()): k for k in data.keys()}
+    for c in candidates:
+        norm = re.sub(r"[\s\-_]+", "", c.lower())
+        if norm in clean_map:
+            return clean_map[norm]
     return None
 
 
-def normalize_invoice(raw_input: Dict[str, Any]) -> NormalizedInvoice:
-    root = raw_input
-    for env in ["invoice", "document", "data", "extraction", "result"]:
-        if env in root and isinstance(root[env], dict):
-            root = root[env]
-            break
+def from_aws_textract(expense_json: Dict[str, Any]) -> CanonicalInvoice:
+    """Zero-code adapter for AWS Textract AnalyzeExpense JSON output."""
+    inv = CanonicalInvoice()
+    docs = expense_json.get("ExpenseDocuments", [])
+    if not docs:
+        return inv
+    doc = docs[0]
 
-    # 1. Line Items
-    items_raw = find_value(root, ["items", "line_items", "lines", "LineItem", "table_rows", "expenses"]) or []
-    items: List[NormalizedLineItem] = []
+    for field in doc.get("SummaryFields", []):
+        type_name = field.get("Type", {}).get("Text", "").upper()
+        val_str = field.get("ValueDetection", {}).get("Text", "")
+        if "INVOICE_RECEIPT_ID" in type_name or "INVOICE_NUMBER" in type_name:
+            inv.invoice_number = val_str
+        elif "INVOICE_RECEIPT_DATE" in type_name:
+            inv.invoice_date = val_str
+        elif "DUE_DATE" in type_name:
+            inv.due_date = val_str
+        elif "VENDOR_NAME" in type_name:
+            inv.supplier_name = val_str
+        elif "SUBTOTAL" in type_name:
+            inv.subtotal = clean_decimal(val_str)
+        elif "TAX" in type_name:
+            inv.tax_total = clean_decimal(val_str)
+        elif "TOTAL" in type_name and "SUBTOTAL" not in type_name:
+            inv.grand_total = clean_decimal(val_str)
 
-    if isinstance(items_raw, list):
-        for row in items_raw:
-            if not isinstance(row, dict):
+    for group in doc.get("LineItemGroups", []):
+        for line in group.get("LineItems", []):
+            item = LineItem()
+            for expense_field in line.get("LineItemExpenseFields", []):
+                ftype = expense_field.get("Type", {}).get("Text", "").upper()
+                fval = expense_field.get("ValueDetection", {}).get("Text", "")
+                if "ITEM" in ftype or "DESCRIPTION" in ftype:
+                    item.description = fval
+                elif "QUANTITY" in ftype:
+                    item.quantity = clean_decimal(fval, default="1.0")
+                elif "UNIT_PRICE" in ftype or "PRICE" in ftype:
+                    item.unit_price = clean_decimal(fval)
+                elif "EXPENSE_ROW" in ftype or "TOTAL" in ftype:
+                    item.line_total = clean_decimal(fval)
+            if item.line_total == Decimal("0.0") and item.quantity and item.unit_price:
+                item.line_total = item.quantity * item.unit_price
+            inv.line_items.append(item)
+
+    inv.raw_payload = expense_json
+    return inv
+
+
+def from_azure_doc_ai(azure_json: Dict[str, Any]) -> CanonicalInvoice:
+    """Zero-code adapter for Azure Document Intelligence / Form Recognizer Invoice model."""
+    inv = CanonicalInvoice()
+    documents = azure_json.get("documents", [])
+    fields = documents[0].get("fields", {}) if documents else azure_json.get("fields", {})
+
+    def get_val(key: str) -> Any:
+        f = fields.get(key, {})
+        return f.get("value") or f.get("content")
+
+    inv.invoice_number = str(get_val("InvoiceId") or "") or None
+    inv.invoice_date = str(get_val("InvoiceDate") or "") or None
+    inv.due_date = str(get_val("DueDate") or "") or None
+    inv.supplier_name = str(get_val("VendorName") or "") or None
+    inv.supplier_vat = str(get_val("VendorTaxId") or "") or None
+    inv.customer_name = str(get_val("CustomerName") or "") or None
+    inv.subtotal = clean_decimal(get_val("SubTotal"))
+    inv.tax_total = clean_decimal(get_val("TotalTax"))
+    inv.grand_total = clean_decimal(get_val("InvoiceTotal"))
+
+    raw_items = fields.get("Items", {}).get("value", [])
+    for itm in raw_items:
+        itm_f = itm.get("value", {}) if isinstance(itm, dict) else {}
+        desc = itm_f.get("Description", {}).get("content", "Line Item")
+        qty = clean_decimal(itm_f.get("Quantity", {}).get("content", "1.0"), default="1.0")
+        price = clean_decimal(itm_f.get("UnitPrice", {}).get("content", "0.0"))
+        total = clean_decimal(itm_f.get("Amount", {}).get("content", "0.0"))
+        if total == Decimal("0.0"):
+            total = qty * price
+        inv.line_items.append(LineItem(description=desc, quantity=qty, unit_price=price, line_total=total))
+
+    inv.raw_payload = azure_json
+    return inv
+
+
+def from_xml_invoice(xml_str: str) -> CanonicalInvoice:
+    """Zero-dependency parser for European Factur-X, ZUGFeRD, and Peppol UBL XML invoices."""
+    inv = CanonicalInvoice()
+    # Strip XML namespaces for uniform querying
+    clean_xml = re.sub(r'\sxmlns(?::\w+)?="[^"]+"', "", xml_str, count=0)
+    root = ET.fromstring(clean_xml)
+
+    def find_text_in(parent: ET.Element, *tags: str) -> Optional[str]:
+        for tag in tags:
+            elem = parent.find(f".//{tag}")
+            if elem is not None and elem.text:
+                return elem.text.strip()
+        return None
+
+    def find_text(*tags: str) -> Optional[str]:
+        return find_text_in(root, *tags)
+
+    inv.invoice_number = find_text("ID", "InvoiceNumber")
+    inv.invoice_date = find_text("IssueDate", "DateTimeString")
+    inv.due_date = find_text("DueDate")
+    inv.supplier_name = find_text("RegistrationName", "Name")
+    inv.supplier_vat = find_text("CompanyID", "VATRegistration")
+    inv.supplier_iban = find_text("IBANID")
+
+    inv.subtotal = clean_decimal(find_text("LineExtensionAmount", "TaxBasisTotalAmount"))
+    inv.tax_total = clean_decimal(find_text("TaxTotalAmount", "TaxTotal"))
+    inv.grand_total = clean_decimal(find_text("GrandTotalAmount", "PayableAmount"))
+
+    lines = root.findall(".//InvoiceLine") + root.findall(".//IncludedSupplyChainTradeLineItem")
+    for line in lines:
+        desc = find_text_in(line, "Name", "Item/Name", "SpecifiedTradeProduct/Name") or "Item"
+        qty = clean_decimal(find_text_in(line, "InvoicedQuantity", "BilledQuantity"), default="1.0")
+        price = clean_decimal(find_text_in(line, "PriceAmount", "Price/PriceAmount", "ChargeAmount"))
+        total = clean_decimal(find_text_in(line, "LineExtensionAmount", "LineTotalAmount"))
+
+        if total == Decimal("0.0") and qty and price:
+            total = qty * price
+
+        inv.line_items.append(LineItem(description=desc, quantity=qty, unit_price=price, line_total=total))
+
+    return inv
+
+def normalize_invoice(payload: Union[Dict[str, Any], str, Path]) -> CanonicalInvoice:
+    """Universal parser that ingests Textract, Azure, raw LLM strings, XML, or standard dicts."""
+    if isinstance(payload, Path) or (isinstance(payload, str) and (payload.endswith(".json") or payload.endswith(".xml"))):
+        p = Path(payload)
+        if p.exists():
+            text = p.read_text(encoding="utf-8-sig")
+            if p.suffix.lower() == ".xml":
+                return from_xml_invoice(text)
+            data = json.loads(text.lstrip("\ufeff"))
+        else:
+            data = json.loads(str(payload).lstrip("\ufeff"))
+    elif isinstance(payload, str):
+        trimmed = payload.strip().lstrip("\ufeff")
+        if trimmed.startswith("<"):
+            return from_xml_invoice(trimmed)
+        if "```" in trimmed:
+            # Strip markdown code blocks from LLM responses
+            match = re.search(r"```(?:json)?\s*([\s\S]*?)\s*```", trimmed)
+            if match:
+                trimmed = match.group(1).strip().lstrip("\ufeff")
+        data = json.loads(trimmed)
+    elif isinstance(payload, dict):
+        data = payload
+    elif hasattr(payload, "model_dump"):
+        data = payload.model_dump()
+    elif hasattr(payload, "dict"):
+        data = payload.dict()
+    else:
+        raise ValueError(f"Unsupported payload type: {type(payload)}")
+
+    # Check for vendor-specific schemas
+    if "ExpenseDocuments" in data:
+        return from_aws_textract(data)
+    if "documents" in data and isinstance(data["documents"], list) and "fields" in data["documents"][0]:
+        return from_azure_doc_ai(data)
+
+    # Standard fuzzy normalization
+    inv = CanonicalInvoice(raw_payload=data)
+    for canonical, candidate_names in ALIASES.items():
+        found = _find_key(data, candidate_names)
+        if found is not None:
+            setattr(inv, canonical, data[found])
+
+    raw_items = inv.line_items if isinstance(inv.line_items, list) else []
+    normalized_items: List[LineItem] = []
+    for item in raw_items:
+        if isinstance(item, dict):
+            d_key = _find_key(item, ["description", "desc", "name", "item"])
+            q_key = _find_key(item, ["quantity", "qty", "count"])
+            p_key = _find_key(item, ["unit_price", "price", "rate"])
+            t_key = _find_key(item, ["line_total", "total", "amount"])
+            disc_key = _find_key(item, ["discount"])
+
+            desc = str(item[d_key]) if d_key else "Item"
+            qty = clean_decimal(item.get(q_key), default="1.0") if q_key else Decimal("1.0")
+            price = clean_decimal(item.get(p_key), default="0.0") if p_key else Decimal("0.0")
+            disc = clean_decimal(item.get(disc_key), default="0.0") if disc_key else Decimal("0.0")
+            total = clean_decimal(item.get(t_key), default="0.0") if t_key else (qty * price - disc)
+            normalized_items.append(LineItem(description=desc, quantity=qty, unit_price=price, line_total=total, discount=disc))
+        elif isinstance(item, LineItem):
+            normalized_items.append(item)
+
+    inv.line_items = normalized_items
+    raw_taxes = _find_key(data, ["tax_brackets", "tax_breakdown", "tax_details", "taxes"])
+    if raw_taxes and isinstance(data.get(raw_taxes), list):
+        for bracket in data[raw_taxes]:
+            if not isinstance(bracket, dict):
                 continue
-            qty = parse_clean_number(find_value(row, ["quantity", "qty", "count", "units", "Quantity"])) or 1.0
-            price = parse_clean_number(find_value(row, ["unit_price", "unitPrice", "price", "rate", "UnitPrice"])) or 0.0
-            total = parse_clean_number(find_value(row, ["line_total", "total", "amount", "TotalPrice", "extended_price"]))
-            if total is None:
-                total = qty * price
+            rate_key = _find_key(bracket, ["rate", "tax_rate", "percentage", "vat_rate"])
+            basis_key = _find_key(bracket, ["basis", "taxable_amount", "base", "net_amount"])
+            amount_key = _find_key(bracket, ["amount", "tax_amount", "vat_amount"])
+            rate = clean_decimal(bracket.get(rate_key), default="0") if rate_key else Decimal("0")
+            basis = clean_decimal(bracket.get(basis_key), default="0") if basis_key else Decimal("0")
+            amount = clean_decimal(bracket.get(amount_key), default=str(_round_tax(basis * rate / Decimal("100")))) if amount_key else _round_tax(basis * rate / Decimal("100"))
+            inv.tax_brackets.append({"rate": rate, "basis": basis, "amount": amount})
+    for numeric_field in ["subtotal", "tax_total", "shipping_amount", "discount_total", "grand_total", "amount_paid"]:
+        setattr(inv, numeric_field, clean_decimal(getattr(inv, numeric_field, "0.0")))
 
-            items.append(
-                NormalizedLineItem(
-                    id=str(find_value(row, ["id", "sku", "item_id"]) or ""),
-                    description=str(find_value(row, ["description", "desc", "name", "item"]) or ""),
-                    quantity=qty,
-                    unit_price=price,
-                    line_total=total,
-                    discount_rate=parse_clean_number(find_value(row, ["discount_rate", "discount_pct"])),
-                    discount_amount=parse_clean_number(find_value(row, ["discount_amount", "discount"])),
-                    tax_rate=parse_clean_number(find_value(row, ["tax_rate", "tax_pct", "vat_rate"])),
-                    tax_amount=parse_clean_number(find_value(row, ["tax_amount", "tax", "vat"])),
-                    raw=row,
-                )
-            )
+    if inv.amount_due is not None:
+        inv.amount_due = clean_decimal(inv.amount_due)
 
-    # 2. Document Totals
-    subtotal = parse_clean_number(find_value(root, ["subtotal", "sub_total", "net_amount", "SubTotal"]))
-    tax_total = parse_clean_number(find_value(root, ["tax_total", "tax", "total_tax", "vat_amount", "TotalTax"]))
-    grand_total = parse_clean_number(find_value(root, ["grand_total", "total", "total_amount", "gross_amount", "InvoiceTotal"]))
-    shipping = parse_clean_number(find_value(root, ["shipping", "shipping_fee", "freight"]))
-    discount = parse_clean_number(find_value(root, ["discount", "total_discount"]))
-    amount_paid = parse_clean_number(find_value(root, ["amount_paid", "paid"]))
-    amount_due = parse_clean_number(find_value(root, ["amount_due", "balance_due", "due"]))
+    return inv
 
-    # 3. Tax Breakdown
-    raw_taxes = find_value(root, ["taxes", "tax_breakdown", "tax_details"]) or []
-    brackets: List[NormalizedTaxBracket] = []
-    if isinstance(raw_taxes, list):
-        for tb in raw_taxes:
-            if isinstance(tb, dict):
-                r = parse_clean_number(find_value(tb, ["rate", "percentage"])) or 0.0
-                b = parse_clean_number(find_value(tb, ["basis", "taxable_amount"])) or 0.0
-                a = parse_clean_number(find_value(tb, ["amount", "tax_amount"])) or ((b * r) / 100.0)
-                brackets.append(NormalizedTaxBracket(rate=r, basis=b, amount=a))
 
-    # 4. Identifiers
-    iban = find_value(root, ["iban", "bank_account", "IBAN"])
-    vat_id = find_value(root, ["vat_id", "vat_number", "tax_id", "ust_id"])
-    ein = find_value(root, ["ein", "federal_tax_id", "us_ein"])
-    abn = find_value(root, ["abn", "australian_business_number"])
-
-    return NormalizedInvoice(
-        invoice_id=str(find_value(root, ["invoice_id", "invoice_number", "InvoiceId"]) or ""),
-        currency=str(find_value(root, ["currency", "currency_code"]) or ""),
-        subtotal=subtotal,
-        tax_total=tax_total,
-        grand_total=grand_total,
-        shipping_amount=shipping,
-        discount_amount=discount,
-        amount_paid=amount_paid,
-        amount_due=amount_due,
-        items=items,
-        tax_brackets=brackets,
-        identifiers=Identifiers(
-            iban=str(iban) if iban else None,
-            vat_id=str(vat_id) if vat_id else None,
-            ein=str(ein) if ein else None,
-            abn=str(abn) if abn else None,
-        ),
-        raw=root,
-    )
+def _round_tax(value: Decimal) -> Decimal:
+    return value.quantize(Decimal("0.01"))
