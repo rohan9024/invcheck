@@ -4,16 +4,16 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "invcheck"
-version = "1.1.0"
-description = "Deterministic invoice verification, compliance auditing, evidence checks, and safe JSON Patch repair for AI pipelines."
+version = "1.2.0"
+description = "Deterministic financial integrity gate for AI invoice, receipt, PO, and credit-note pipelines."
 readme = "README.md"
-requires-python = ">=3.8"
+requires-python = ">=3.10"
 license = "MIT"
 authors = [
     { name = "Rohan Wandre", email = "rohanwandre9024@gmail.com" }
 ]
 dependencies = []
-keywords = ["invoice", "en16931", "docling", "pydanticai", "ocr", "llm", "mcp", "json-patch"]
+keywords = ["invoice", "receipt", "purchase-order", "credit-note", "en16931", "docling", "pydanticai", "ocr", "llm", "mcp", "json-patch"]
 classifiers = ["Development Status :: 4 - Beta", "Programming Language :: Python :: 3"]
 
 [project.urls]
@@ -29,6 +29,9 @@ dev = [
 [project.scripts]
 invcheck = "invcheck.cli:main"
 invcheck-mcp = "invcheck.mcp:serve_stdio"
+
+[project.entry-points."markitdown.plugin"]
+invcheck = "invcheck.markitdown_plugin:register_converters"
 
 [tool.setuptools.packages.find]
 where = ["src"]

@@ -153,3 +153,6 @@ class VerificationResult:
             for fix in self.fixes_applied:
                 lines.append(f"  * {fix}")
         return "\n".join(lines)
+
+    def to_llm_feedback(self) -> str:
+        return self.to_reflection_prompt()

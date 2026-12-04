@@ -16,6 +16,9 @@ from invcheck.normalizer import (
 from invcheck.reports import generate_html_report, generate_markdown_report, render_ascii_table
 from invcheck.solver import solve_and_heal
 from invcheck.repair import suggest_patches, apply_patches, repair_invoice
+from invcheck.adapters import from_docling, from_markitdown, from_textract, from_azure, from_google_docai, from_llm, normalize_document
+from invcheck.middleware import pydantic_validator, validate_extraction, to_llm_feedback
+from invcheck.profiles import get_profile, PROFILES
 from invcheck.types import (
     CanonicalInvoice,
     LineItem,
@@ -24,7 +27,7 @@ from invcheck.types import (
     VerificationResult
 )
 
-__version__ = "1.1.0"
+__version__ = "1.2.0"
 
 
 def verify(
@@ -83,7 +86,7 @@ verify_invoice = verify
 __all__ = [
     "verify", "verify_invoice",
     "normalize_invoice",
-    "from_aws_textract",
+    "from_aws_textract", "from_docling", "from_markitdown", "from_textract", "from_azure", "from_google_docai", "from_llm", "normalize_document",
     "from_azure_doc_ai",
     "from_xml_invoice",
     "CanonicalInvoice",
@@ -97,5 +100,5 @@ __all__ = [
     "render_ascii_table",
     "get_openai_tool_schema",
     "as_langchain_tool",
-    "suggest_patches", "apply_patches", "repair_invoice"
+    "suggest_patches", "apply_patches", "repair_invoice", "pydantic_validator", "validate_extraction", "to_llm_feedback", "get_profile", "PROFILES"
 ]

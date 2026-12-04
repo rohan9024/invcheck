@@ -10,6 +10,8 @@ export * from './normalizer.js';
 export * from './arithmetic.js';
 export * from './repair.js';
 export * from './mcp.js';
+export * from './adapters.js';
+export * from './middleware.js';
 
 /**
  * Primary One-Liner Verifier API.

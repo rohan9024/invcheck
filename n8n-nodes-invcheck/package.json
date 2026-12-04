@@ -1,0 +1,13 @@
+{
+  "name": "n8n-nodes-invcheck",
+  "version": "1.2.0",
+  "description": "Deterministic invoice verification node for n8n",
+  "keywords": ["n8n-community-node-package", "invoice", "ai", "erp"],
+  "license": "MIT",
+  "main": "dist/nodes/Invcheck/Invcheck.node.js",
+  "files": ["dist"],
+  "scripts": {"build": "tsc"},
+  "peerDependencies": {"n8n-workflow": "*"},
+  "devDependencies": {"n8n-core": "latest", "n8n-workflow": "latest", "typescript": "^5.4.0"},
+  "n8n": {"nodes": ["dist/nodes/Invcheck/Invcheck.node.js"]}
+}

@@ -1,0 +1,14 @@
+name: invcheck
+description: Validate invoice and financial-document JSON fixtures
+inputs:
+  path:
+    description: File or directory containing JSON/XML documents
+    required: true
+    default: examples/invoice.json
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: python -m pip install invcheck
+    - shell: bash
+      run: invcheck "${{ inputs.path }}"
