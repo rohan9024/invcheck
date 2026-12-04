@@ -12,6 +12,11 @@ export * from './repair.js';
 export * from './mcp.js';
 export * from './adapters.js';
 export * from './middleware.js';
+export * from './currency.js';
+export * from './xml.js';
+export * from './reconciliation.js';
+export * from './patches.js';
+export * from './profiles.js';
 
 /**
  * Primary One-Liner Verifier API.

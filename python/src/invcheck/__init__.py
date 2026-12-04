@@ -19,6 +19,8 @@ from invcheck.repair import suggest_patches, apply_patches, repair_invoice
 from invcheck.adapters import from_docling, from_markitdown, from_textract, from_azure, from_google_docai, from_llm, normalize_document
 from invcheck.middleware import pydantic_validator, validate_extraction, to_llm_feedback
 from invcheck.profiles import get_profile, PROFILES
+from invcheck.reconciliation import solve_tax_inclusive, match_documents, verify_qr_payload
+from invcheck.identifiers import check_tax_id
 from invcheck.types import (
     CanonicalInvoice,
     LineItem,
@@ -26,14 +28,18 @@ from invcheck.types import (
     VerificationIssue,
     VerificationResult
 )
+from invcheck.profiles import get_profile
 
-__version__ = "1.2.0"
+__version__ = "1.3.0"
 
 
 def verify(
     payload: Union[Dict[str, Any], str, Path],
     tolerance: Union[float, Decimal] = Decimal("0.02"),
-    heal: bool = False
+    heal: bool = False,
+    profile: str | None = None,
+    compliance: str = "generic",
+    rounding: str = "half_up"
 ) -> VerificationResult:
     """Verify any invoice dictionary, file, OCR JSON, or Factur-X/Peppol XML.
 
@@ -45,16 +51,31 @@ def verify(
     Returns:
         VerificationResult with validity status, risk score, and issues.
     """
+    if profile is not None:
+        get_profile(profile)
+    if compliance not in {"generic", "en16931", "peppol", "xrechnung"}:
+        raise ValueError(f"Unknown compliance profile: {compliance}")
+    if rounding not in {"half_up", "half_even"}:
+        raise ValueError(f"Unknown rounding mode: {rounding}")
     dec_tolerance = Decimal(str(tolerance)) if not isinstance(tolerance, Decimal) else tolerance
     invoice = normalize_invoice(payload)
+    invoice.compliance_profile = compliance
+
+    profile_issues: List[VerificationIssue] = []
+    if profile is not None:
+        profile_rules = get_profile(profile)
+        if profile_rules.get("requires_number") and not invoice.invoice_number:
+            profile_issues.append(VerificationIssue("PROFILE-REQUIRED-NUMBER", "invoice_number", Severity.CRITICAL, f"{profile} profile requires an invoice number."))
+        if profile_rules.get("requires_date") and not invoice.invoice_date:
+            profile_issues.append(VerificationIssue("PROFILE-REQUIRED-DATE", "invoice_date", Severity.CRITICAL, f"{profile} profile requires an invoice date."))
 
     fixes_applied: List[str] = []
     if heal:
         invoice, fixes_applied = solve_and_heal(invoice)
 
-    math_issues = verify_math_integrity(invoice, tolerance=dec_tolerance)
+    math_issues = verify_math_integrity(invoice, tolerance=dec_tolerance, rounding_mode=rounding.upper())
     compliance_issues = verify_compliance(invoice)
-    all_issues = math_issues + compliance_issues
+    all_issues = profile_issues + math_issues + compliance_issues
 
     criticals = sum(1 for i in all_issues if i.severity == Severity.CRITICAL)
     warnings = sum(1 for i in all_issues if i.severity == Severity.WARNING)
@@ -100,5 +121,5 @@ __all__ = [
     "render_ascii_table",
     "get_openai_tool_schema",
     "as_langchain_tool",
-    "suggest_patches", "apply_patches", "repair_invoice", "pydantic_validator", "validate_extraction", "to_llm_feedback", "get_profile", "PROFILES"
+    "suggest_patches", "apply_patches", "repair_invoice", "pydantic_validator", "validate_extraction", "to_llm_feedback", "get_profile", "PROFILES", "solve_tax_inclusive", "match_documents", "verify_qr_payload", "check_tax_id"
 ]

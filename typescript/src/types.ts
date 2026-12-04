@@ -1,40 +1,50 @@
 export type RoundingMode = 'HALF_UP' | 'HALF_EVEN';
 
 export interface InvCheckOptions {
-  tolerance?: number;            // Default 0.01 (cents)
+  tolerance?: number | string;   // Default 0.01 (cents)
   roundingMode?: RoundingMode;   // Default 'HALF_UP' (or 'HALF_EVEN' for EN 16931)
   strictIdentifiers?: boolean;   // Default true
+  currency?: string;
+  profile?: string;
+  compliance?: string;
 }
+
+export type DecimalInput = number | string;
 
 export interface NormalizedLineItem {
   id?: string;
   description?: string;
-  quantity: number;
-  unitPrice: number;
-  lineTotal: number;
-  discountRate?: number;         // e.g. 10 for 10%
-  discountAmount?: number;
-  taxRate?: number;              // e.g. 19 for 19%
-  taxAmount?: number;
+  quantity: DecimalInput;
+  unitPrice: DecimalInput;
+  lineTotal: DecimalInput;
+  discountRate?: DecimalInput;   // e.g. 10 for 10%
+  discountAmount?: DecimalInput;
+  taxRate?: DecimalInput;        // e.g. 19 for 19%
+  taxAmount?: DecimalInput;
   raw: Record<string, unknown>;
 }
 
 export interface NormalizedTaxBracket {
-  rate: number;                  // e.g. 19 for 19%
-  basis: number;                 // taxable base amount
-  amount: number;                // tax collected
+  rate: DecimalInput;            // e.g. 19 for 19%
+  basis: DecimalInput;           // taxable base amount
+  amount: DecimalInput;          // tax collected
 }
 
 export interface NormalizedInvoice {
   invoiceId?: string;
+  invoiceDate?: string;
+  supplierName?: string;
   currency?: string;
-  subtotal?: number;
-  taxTotal?: number;
-  grandTotal?: number;
-  shippingAmount?: number;
-  discountAmount?: number;
-  amountPaid?: number;
-  amountDue?: number;
+  subtotal?: DecimalInput;
+  taxTotal?: DecimalInput;
+  grandTotal?: DecimalInput;
+  shippingAmount?: DecimalInput;
+  discountAmount?: DecimalInput;
+  amountPaid?: DecimalInput;
+  amountDue?: DecimalInput;
+  withholdingTax?: DecimalInput;
+  retentionAmount?: DecimalInput;
+  taxInclusive?: boolean | 'auto';
   items: NormalizedLineItem[];
   taxBrackets: NormalizedTaxBracket[];
   identifiers: {
@@ -53,9 +63,9 @@ export interface ValidationError {
   field: string;
   severity: ErrorSeverity;
   message: string;
-  expected?: number | string;
-  actual?: number | string;
-  discrepancy?: number;
+  expected?: string;
+  actual?: string;
+  discrepancy?: string;
 }
 
 export interface VerificationReport {
@@ -64,10 +74,10 @@ export interface VerificationReport {
   errors: ValidationError[];
   warnings: ValidationError[];
   summary: {
-    computedSubtotal: number;
-    computedTaxTotal: number;
-    computedGrandTotal: number;
-    extractedGrandTotal?: number;
+    computedSubtotal: string;
+    computedTaxTotal: string;
+    computedGrandTotal: string;
+    extractedGrandTotal?: DecimalInput;
     reconciled: boolean;
   };
 }

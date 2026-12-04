@@ -55,9 +55,13 @@ class CanonicalInvoice:
     grand_total: Decimal = Decimal("0.0")
     amount_paid: Decimal = Decimal("0.0")
     amount_due: Optional[Decimal] = None
+    withholding_tax: Decimal = Decimal("0.0")
+    retention_amount: Decimal = Decimal("0.0")
+    tax_inclusive: Optional[bool] = None
     tax_brackets: List[Dict[str, Decimal]] = field(default_factory=list)
     field_evidence: Dict[str, Dict[str, Any]] = field(default_factory=dict)
     compliance_profile: str = "generic"
+    provenance: Dict[str, Any] = field(default_factory=dict)
     raw_payload: Optional[Dict[str, Any]] = None
 
     def to_dict(self) -> Dict[str, Any]:
@@ -79,6 +83,8 @@ class CanonicalInvoice:
             "grand_total": float(self.grand_total),
             "amount_paid": float(self.amount_paid),
             "amount_due": float(self.amount_due) if self.amount_due is not None else None
+            ,"withholding_tax": float(self.withholding_tax), "retention_amount": float(self.retention_amount), "tax_inclusive": self.tax_inclusive,
+            "provenance": self.provenance
         }
 
 

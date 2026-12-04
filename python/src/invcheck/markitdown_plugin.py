@@ -1,4 +1,6 @@
 """Optional MarkItDown plugin entry point; imports MarkItDown only when enabled."""
+__plugin_interface_version__ = 1
+
 def register_converters(markitdown, **kwargs):
     try:
         from .middleware import validate_extraction

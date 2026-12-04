@@ -5,6 +5,7 @@ PROFILES = {
     "purchase_order": {"requires_number": True, "requires_date": True},
     "credit_note": {"requires_number": True, "requires_date": True},
     "expense_report": {"requires_number": False, "requires_date": True},
+    "goods_receipt": {"requires_number": False, "requires_date": True},
 }
 
 def get_profile(name: str):

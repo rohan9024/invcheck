@@ -21,7 +21,7 @@ Default rounding is commercial `HALF_UP`; `HALF_EVEN` is explicit opt-in compati
 
 ```bash
 npx invcheck invoice.json
-npx invcheck invoice.json --repair --out repaired.json
+npx invcheck invoice.json --repair suggest --out repaired.json
 ```
 
 ## Development

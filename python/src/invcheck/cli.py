@@ -19,8 +19,13 @@ def main() -> None:
     parser.add_argument("--tolerance", type=float, default=0.02, help="Penny drift tolerance (default: 0.02)")
     parser.add_argument("--heal", action="store_true", help="Auto-repair minor math and field drift")
     parser.add_argument("--report", type=str, default=None, help="Output report file (.html or .md)")
-    parser.add_argument("--repair", choices=["suggest", "apply"], help="Emit safe JSON patches; apply only with explicit apply mode")
+    parser.add_argument("--repair", choices=["none", "suggest", "apply"], default="none", help="Emit safe JSON patches; apply only with explicit apply mode")
     parser.add_argument("--mcp", action="store_true", help="Run the MCP stdio server")
+    parser.add_argument("--profile", default="invoice", choices=["invoice", "receipt", "purchase_order", "credit_note", "expense_report", "goods_receipt"])
+    parser.add_argument("--compliance", default="generic")
+    parser.add_argument("--rounding", choices=["half_up", "half_even"], default="half_up")
+    parser.add_argument("--format", choices=["text", "json", "md", "html", "sarif", "github"], default="text")
+    parser.add_argument("--fail-on", choices=["error", "warning"], default="error")
 
     args = parser.parse_args()
     if args.mcp:
@@ -43,14 +48,47 @@ def main() -> None:
     has_failures = False
     for file in files:
         text = file.read_text(encoding="utf-8-sig")
-        if args.repair:
-            print(json.dumps(repair_invoice(json.loads(text), mode=args.repair), default=str, indent=2))
+        if args.repair != "none":
+            raw_data = json.loads(text)
+            repaired_result = repair_invoice(raw_data, tolerance=args.tolerance, mode=args.repair, rounding=args.rounding)
+            repaired_result["preflight"] = verify(
+                repaired_result["repaired"] if args.repair == "apply" else raw_data,
+                tolerance=args.tolerance,
+                profile=args.profile,
+                compliance=args.compliance,
+                rounding=args.rounding,
+            ).to_dict()
+            print(json.dumps(repaired_result, default=str, indent=2))
             continue
-        result = verify(text, tolerance=args.tolerance, heal=args.heal)
+        try:
+            result = verify(
+                text,
+                tolerance=args.tolerance,
+                heal=args.heal,
+                profile=args.profile,
+                compliance=args.compliance,
+                rounding=args.rounding,
+            )
+        except ValueError as exc:
+            print(f"Error: {exc}", file=sys.stderr)
+            sys.exit(2)
         inv = normalize_invoice(text)
 
-        if not result.is_valid:
+        if args.format == "json":
+            print(json.dumps(result.to_dict(), default=str, indent=2))
+        elif args.format == "md":
+            print(generate_markdown_report(result, inv))
+        elif args.format == "html":
+            print(generate_html_report(result, inv))
+        elif args.format == "sarif":
+            print(json.dumps({"version": "2.1.0", "runs": [{"tool": {"driver": {"name": "invcheck"}}, "results": [{"ruleId": i.rule_id, "level": "error" if i.severity.value == "CRITICAL" else "warning", "message": {"text": i.message}} for i in result.issues]}]}, indent=2))
+        elif args.format == "github":
+            for issue in result.issues:
+                print(f"::{ 'error' if issue.severity.value == 'CRITICAL' else 'warning' } title={issue.rule_id }::{issue.message}")
+        if not result.is_valid or (args.fail_on == "warning" and result.warnings > 0):
             has_failures = True
+        if args.format != "text":
+            continue
 
         # Check if rich is installed for enhanced display
         try:

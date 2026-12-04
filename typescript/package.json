@@ -1,12 +1,23 @@
 {
   "name": "invcheck",
-  "version": "1.2.0",
+  "mcpName": "io.github.rohan9024/invcheck",
+  "version": "1.3.0",
   "description": "Deterministic Arithmetic, Tax & E-Invoice JSON Verifier and Auto-Repair Engine for Docling, MarkItDown, and VLM Extractors",
   "main": "./dist/index.js",
   "module": "./dist/index.mjs",
   "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.mjs",
+      "require": "./dist/index.js",
+      "default": "./dist/index.mjs"
+    },
+    "./package.json": "./package.json"
+  },
   "bin": {
-    "invcheck": "./dist/cli.js"
+    "invcheck": "dist/cli.js",
+    "invcheck-mcp": "dist/invcheck-mcp.js"
   },
   "files": [
     "dist",
@@ -14,8 +25,8 @@
     "LICENSE"
   ],
   "scripts": {
-    "build": "tsc",
-    "test": "npm run build && tsx --test test/invcheck.test.ts"
+    "build": "tsc && node scripts/create-esm-wrapper.mjs",
+    "test": "npm run build && tsx --test test/*.test.ts"
   },
   "keywords": [
     "invoice",
@@ -34,17 +45,25 @@
     "receipt",
     "purchase-order",
     "credit-note",
-    "json-patch",
-    "n8n-community-node-package"
+    "json-patch"
   ],
   "author": "Rohan & invcheck Contributors",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/rohan9024/invcheck.git",
+    "directory": "typescript"
+  },
+  "homepage": "https://github.com/rohan9024/invcheck#readme",
+  "bugs": {
+    "url": "https://github.com/rohan9024/invcheck/issues"
+  },
   "engines": {
     "node": ">=18.0.0"
   },
-  "dependencies": {},
   "devDependencies": {
     "@types/node": "^20.0.0",
+    "fast-check": "^4.0.0",
     "typescript": "^5.4.0",
     "tsx": "^4.19.3"
   }

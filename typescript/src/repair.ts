@@ -13,7 +13,7 @@ export function repairInvoice(
   const norm = normalizeInvoice(rawInput);
   const changes: FieldChange[] = [];
   const rounding = options.roundingMode ?? 'HALF_UP';
-  const tolerance = options.tolerance ?? 0.01;
+  const tolerance = PreciseDecimal.from(options.tolerance ?? '0.01');
 
   // Deep clone rawInput for repairing in-place
   const repaired = JSON.parse(JSON.stringify(rawInput)) as Record<string, unknown>;
@@ -30,7 +30,7 @@ export function repairInvoice(
     const currentLineTotal = PreciseDecimal.from(item.lineTotal);
 
     let expected = qty.mul(price);
-    if (item.discountRate && item.discountRate > 0) {
+    if (item.discountRate && PreciseDecimal.from(item.discountRate).isPositive()) {
       expected = expected.mul(
         PreciseDecimal.from(1).sub(PreciseDecimal.from(item.discountRate).div(PreciseDecimal.from(100)))
       );
@@ -39,20 +39,20 @@ export function repairInvoice(
     }
     expected = expected.round(2, rounding);
 
-    if (expected.diffAbs(currentLineTotal) > tolerance) {
-      const diff = expected.diffAbs(currentLineTotal);
-      const confidence = diff <= 0.03 ? 0.99 : 0.85;
+    if (expected.sub(currentLineTotal).abs().compare(tolerance) > 0) {
+      const diff = expected.sub(currentLineTotal).abs();
+      const confidence = diff.compare(PreciseDecimal.from('0.03')) <= 0 ? 0.99 : 0.85;
 
       changes.push({
         field: `items[${idx}].lineTotal`,
         oldValue: item.lineTotal,
-        newValue: expected.toNumber(),
+        newValue: expected.toFixed(2),
         reason: `Reconciled line_total = qty (${item.quantity}) * price (${item.unitPrice})`,
         confidence
       });
 
-      item.lineTotal = expected.toNumber();
-      updateFieldInPayload(repaired, ['items', 'line_items', 'lines'], idx, ['total', 'line_total', 'amount', 'lineTotal'], expected.toNumber());
+      item.lineTotal = expected.toFixed(2);
+      updateFieldInPayload(repaired, ['items', 'line_items', 'lines'], idx, ['total', 'line_total', 'amount', 'lineTotal'], expected.toFixed(2));
     }
 
     runningSubtotal = runningSubtotal.add(PreciseDecimal.from(item.lineTotal));
@@ -63,20 +63,20 @@ export function repairInvoice(
   // 2. Repair Subtotal
   if (norm.subtotal !== undefined) {
     const currentSub = PreciseDecimal.from(norm.subtotal).round(2, rounding);
-    if (currentSub.diffAbs(runningSubtotal) > tolerance) {
+    if (currentSub.sub(runningSubtotal).abs().compare(tolerance) > 0) {
       changes.push({
         field: 'subtotal',
         oldValue: norm.subtotal,
-        newValue: runningSubtotal.toNumber(),
+        newValue: runningSubtotal.toFixed(2),
         reason: 'Recalculated subtotal as exact sum of line items',
         confidence: 0.98
       });
-      norm.subtotal = runningSubtotal.toNumber();
-      setFieldInPayload(repaired, ['subtotal', 'sub_total', 'net_amount', 'SubTotal'], runningSubtotal.toNumber());
+      norm.subtotal = runningSubtotal.toFixed(2);
+      setFieldInPayload(repaired, ['subtotal', 'sub_total', 'net_amount', 'SubTotal'], runningSubtotal.toFixed(2));
     }
   } else {
-    norm.subtotal = runningSubtotal.toNumber();
-    setFieldInPayload(repaired, ['subtotal'], runningSubtotal.toNumber());
+    norm.subtotal = runningSubtotal.toFixed(2);
+    setFieldInPayload(repaired, ['subtotal'], runningSubtotal.toFixed(2));
   }
 
   // 3. Repair Grand Total
@@ -94,20 +94,20 @@ export function repairInvoice(
 
   if (norm.grandTotal !== undefined) {
     const currentGrand = PreciseDecimal.from(norm.grandTotal).round(2, rounding);
-    if (currentGrand.diffAbs(runningGrandTotal) > tolerance) {
+    if (currentGrand.sub(runningGrandTotal).abs().compare(tolerance) > 0) {
       changes.push({
         field: 'grandTotal',
         oldValue: norm.grandTotal,
-        newValue: runningGrandTotal.toNumber(),
+        newValue: runningGrandTotal.toFixed(2),
         reason: 'Reconciled grand total = subtotal + tax + shipping - discounts',
         confidence: 0.99
       });
-      norm.grandTotal = runningGrandTotal.toNumber();
-      setFieldInPayload(repaired, ['grand_total', 'total', 'total_amount', 'gross_amount', 'InvoiceTotal'], runningGrandTotal.toNumber());
+      norm.grandTotal = runningGrandTotal.toFixed(2);
+      setFieldInPayload(repaired, ['grand_total', 'total', 'total_amount', 'gross_amount', 'InvoiceTotal'], runningGrandTotal.toFixed(2));
     }
   } else {
-    norm.grandTotal = runningGrandTotal.toNumber();
-    setFieldInPayload(repaired, ['total', 'grand_total'], runningGrandTotal.toNumber());
+    norm.grandTotal = runningGrandTotal.toFixed(2);
+    setFieldInPayload(repaired, ['total', 'grand_total'], runningGrandTotal.toFixed(2));
   }
 
   // 4. Sanitize IBAN whitespace

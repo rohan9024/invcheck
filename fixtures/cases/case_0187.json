@@ -1,0 +1,21 @@
+{
+  "invoice_number": "FIX-0187",
+  "invoice_date": "2026-01-01",
+  "currency": "EUR",
+  "line_items": [
+    {
+      "description": "Fixture item 187",
+      "quantity": "3",
+      "unit_price": "1.87",
+      "line_total": "5.61"
+    }
+  ],
+  "subtotal": "5.61",
+  "tax_total": "0.00",
+  "grand_total": "5.61",
+  "fixture_provenance": "synthetic deterministic conformance fixture",
+  "expected": {
+    "is_valid": true,
+    "rule_ids": []
+  }
+}

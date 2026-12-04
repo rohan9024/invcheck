@@ -1,0 +1,6 @@
+{
+  "name": "io.github.rohan9024/invcheck",
+  "description": "Deterministic financial integrity verification for AI-extracted documents",
+  "version": "1.3.0",
+  "packages": [{"registryType": "npm", "identifier": "invcheck", "version": "1.3.0"}, {"registryType": "pypi", "identifier": "invcheck", "version": "1.3.0"}]
+}

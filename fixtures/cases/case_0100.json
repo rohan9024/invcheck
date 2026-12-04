@@ -1,0 +1,23 @@
+{
+  "invoice_number": "FIX-0100",
+  "invoice_date": "2026-01-01",
+  "currency": "EUR",
+  "line_items": [
+    {
+      "description": "Fixture item 100",
+      "quantity": "1",
+      "unit_price": "16.00",
+      "line_total": "16.00"
+    }
+  ],
+  "subtotal": "16.05",
+  "tax_total": "0.00",
+  "grand_total": "16.05",
+  "fixture_provenance": "synthetic deterministic conformance fixture",
+  "expected": {
+    "is_valid": false,
+    "rule_ids": [
+      "MATH-02-SUBTOTAL-SUM"
+    ]
+  }
+}

@@ -1,0 +1,21 @@
+{
+  "invoice_number": "FIX-0195",
+  "invoice_date": "2026-01-01",
+  "currency": "EUR",
+  "line_items": [
+    {
+      "description": "Fixture item 195",
+      "quantity": "1",
+      "unit_price": "9.95",
+      "line_total": "9.95"
+    }
+  ],
+  "subtotal": "9.95",
+  "tax_total": "0.00",
+  "grand_total": "9.95",
+  "fixture_provenance": "synthetic deterministic conformance fixture",
+  "expected": {
+    "is_valid": true,
+    "rule_ids": []
+  }
+}

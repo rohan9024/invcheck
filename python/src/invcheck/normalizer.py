@@ -26,6 +26,7 @@ ALIASES = {
     "grand_total": ["grand_total", "total", "total_amount", "gross_amount", "invoice_total", "amount_due_total"],
     "amount_paid": ["amount_paid", "paid_amount", "deposit"],
     "amount_due": ["amount_due", "balance_due", "net_payable", "due_amount"],
+    "withholding_tax": ["withholding_tax", "retention_amount", "retention", "withheld_tax"],
     "line_items": ["line_items", "items", "lines", "invoice_items", "products"]
 }
 
@@ -163,6 +164,16 @@ def from_azure_doc_ai(azure_json: Dict[str, Any]) -> CanonicalInvoice:
 
 def from_xml_invoice(xml_str: str) -> CanonicalInvoice:
     """Zero-dependency parser for European Factur-X, ZUGFeRD, and Peppol UBL XML invoices."""
+    if len(xml_str.encode("utf-8")) > 5_000_000:
+        raise ValueError("XML payload exceeds 5 MB safety limit")
+    if re.search(r"<!\s*(DOCTYPE|ENTITY)\b", xml_str, re.IGNORECASE):
+        raise ValueError("DOCTYPE and ENTITY declarations are rejected")
+    depth = 0
+    max_depth = 0
+    for token in re.findall(r"<(/?)[A-Za-z_][^>]*?>", xml_str):
+        if token == "/": depth -= 1
+        else: depth += 1; max_depth = max(max_depth, depth)
+        if depth > 64: raise ValueError("XML nesting exceeds safety limit")
     inv = CanonicalInvoice()
     # Strip XML namespaces for uniform querying
     clean_xml = re.sub(r'\sxmlns(?::\w+)?="[^"]+"', "", xml_str, count=0)
@@ -278,11 +289,17 @@ def normalize_invoice(payload: Union[Dict[str, Any], str, Path]) -> CanonicalInv
             basis = clean_decimal(bracket.get(basis_key), default="0") if basis_key else Decimal("0")
             amount = clean_decimal(bracket.get(amount_key), default=str(_round_tax(basis * rate / Decimal("100")))) if amount_key else _round_tax(basis * rate / Decimal("100"))
             inv.tax_brackets.append({"rate": rate, "basis": basis, "amount": amount})
-    for numeric_field in ["subtotal", "tax_total", "shipping_amount", "discount_total", "grand_total", "amount_paid"]:
+    for numeric_field in ["subtotal", "tax_total", "shipping_amount", "discount_total", "grand_total", "amount_paid", "withholding_tax", "retention_amount"]:
         setattr(inv, numeric_field, clean_decimal(getattr(inv, numeric_field, "0.0")))
 
     if inv.amount_due is not None:
         inv.amount_due = clean_decimal(inv.amount_due)
+
+    if isinstance(data.get("tax_inclusive"), bool):
+        inv.tax_inclusive = data["tax_inclusive"]
+    elif str(data.get("tax_inclusive", "")).lower() in {"true", "false"}:
+        inv.tax_inclusive = str(data["tax_inclusive"]).lower() == "true"
+    inv.provenance = data.get("provenance", {}) if isinstance(data.get("provenance", {}), dict) else {}
 
     return inv
 

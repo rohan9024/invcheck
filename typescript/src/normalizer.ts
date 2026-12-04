@@ -1,4 +1,5 @@
 import { NormalizedInvoice, NormalizedLineItem, NormalizedTaxBracket } from './types.js';
+import { PreciseDecimal } from './decimal.js';
 
 /**
  * Type-guard to verify whether an input object is already a normalized invoice.
@@ -18,9 +19,9 @@ export function isNormalizedInvoice(val: unknown): val is NormalizedInvoice {
 /**
  * Parses dirty strings (e.g. "$ 1,234.50 USD", "1.234,50 €") into clean numbers.
  */
-export function parseCleanNumber(val: unknown): number | undefined {
+export function parseCleanNumber(val: unknown): string | undefined {
   if (val === null || val === undefined || val === '') return undefined;
-  if (typeof val === 'number') return Number.isNaN(val) ? undefined : val;
+  if (typeof val === 'number') return Number.isNaN(val) ? undefined : String(val);
 
   const str = String(val).trim();
   if (!str) return undefined;
@@ -38,8 +39,8 @@ export function parseCleanNumber(val: unknown): number | undefined {
     sanitized = sanitized.replace(',', '.');
   }
 
-  const num = parseFloat(sanitized);
-  return Number.isNaN(num) ? undefined : num;
+  if (!/^-?(?:\d+\.?\d*|\.\d+)$/.test(sanitized)) return undefined;
+  return sanitized;
 }
 
 /**
@@ -85,12 +86,12 @@ export function normalizeInvoice(rawInput: Record<string, unknown>): NormalizedI
       if (typeof item !== 'object' || item === null) continue;
       const row = item as Record<string, unknown>;
 
-      const quantity = parseCleanNumber(findValue(row, ['quantity', 'qty', 'count', 'units', 'Quantity', 'QTY'])) ?? 1;
-      const unitPrice = parseCleanNumber(findValue(row, ['unit_price', 'unitPrice', 'price', 'rate', 'UnitPrice', 'unit_cost', 'cost'])) ?? 0;
+      const quantity = parseCleanNumber(findValue(row, ['quantity', 'qty', 'count', 'units', 'Quantity', 'QTY'])) ?? '1';
+      const unitPrice = parseCleanNumber(findValue(row, ['unit_price', 'unitPrice', 'price', 'rate', 'UnitPrice', 'unit_cost', 'cost'])) ?? '0';
       let lineTotal = parseCleanNumber(findValue(row, ['line_total', 'total', 'lineTotal', 'amount', 'TotalPrice', 'extended_price', 'row_total', 'price_total']));
 
       if (lineTotal === undefined) {
-        lineTotal = quantity * unitPrice;
+        lineTotal = PreciseDecimal.from(quantity).mul(PreciseDecimal.from(unitPrice)).toFixed(8);
       }
 
       normalizedItems.push({
@@ -116,6 +117,8 @@ export function normalizeInvoice(rawInput: Record<string, unknown>): NormalizedI
   const discountAmount = parseCleanNumber(findValue(root, ['discount', 'total_discount', 'document_discount', 'order_discount']));
   const amountPaid = parseCleanNumber(findValue(root, ['amount_paid', 'paid', 'paid_amount', 'payment_received']));
   const amountDue = parseCleanNumber(findValue(root, ['amount_due', 'balance_due', 'due', 'outstanding']));
+  const withholdingTax = parseCleanNumber(findValue(root, ['withholding_tax', 'retention_amount', 'retention', 'withheld_tax']));
+  const taxInclusiveRaw = findValue(root, ['tax_inclusive', 'gross_pricing', 'prices_include_tax']);
 
   // 3. Tax Breakdown
   const rawTaxes = findValue(root, ['taxes', 'tax_breakdown', 'tax_details', 'vat_breakdown']) || [];
@@ -124,9 +127,9 @@ export function normalizeInvoice(rawInput: Record<string, unknown>): NormalizedI
     for (const t of rawTaxes) {
       if (typeof t === 'object' && t !== null) {
         const tb = t as Record<string, unknown>;
-        const rate = parseCleanNumber(findValue(tb, ['rate', 'tax_rate', 'percentage', 'vat_rate'])) ?? 0;
-        const basis = parseCleanNumber(findValue(tb, ['basis', 'taxable_amount', 'base', 'net_amount'])) ?? 0;
-        const amount = parseCleanNumber(findValue(tb, ['amount', 'tax_amount', 'vat_amount'])) ?? (basis * rate) / 100;
+        const rate = parseCleanNumber(findValue(tb, ['rate', 'tax_rate', 'percentage', 'vat_rate'])) ?? '0';
+        const basis = parseCleanNumber(findValue(tb, ['basis', 'taxable_amount', 'base', 'net_amount'])) ?? '0';
+        const amount = parseCleanNumber(findValue(tb, ['amount', 'tax_amount', 'vat_amount'])) ?? PreciseDecimal.from(basis).mul(PreciseDecimal.from(rate).div(PreciseDecimal.from('100'))).toFixed(8);
         taxBrackets.push({ rate, basis, amount });
       }
     }
@@ -140,6 +143,8 @@ export function normalizeInvoice(rawInput: Record<string, unknown>): NormalizedI
 
   return {
     invoiceId: String(findValue(root, ['invoice_id', 'invoice_number', 'invoice_no', 'number', 'InvoiceId']) || ''),
+    invoiceDate: String(findValue(root, ['invoice_date', 'issue_date', 'date', 'InvoiceDate']) || ''),
+    supplierName: String(findValue(root, ['supplier_name', 'vendor_name', 'seller_name', 'vendor']) || ''),
     currency: String(findValue(root, ['currency', 'currency_code', 'iso_currency']) || ''),
     subtotal,
     taxTotal,
@@ -148,6 +153,9 @@ export function normalizeInvoice(rawInput: Record<string, unknown>): NormalizedI
     discountAmount,
     amountPaid,
     amountDue,
+    withholdingTax,
+    retentionAmount: withholdingTax,
+    taxInclusive: taxInclusiveRaw === true || taxInclusiveRaw === 'true' ? true : taxInclusiveRaw === 'auto' ? 'auto' : false,
     items: normalizedItems,
     taxBrackets,
     identifiers: {

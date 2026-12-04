@@ -1,0 +1,1 @@
+{"name":"invcheck verification","nodes":[{"parameters":{"operation":"verify","invoice":"={{$json}}"},"name":"invcheck","type":"n8n-nodes-invcheck.invcheck","typeVersion":1,"position":[460,300]}],"connections":{}}

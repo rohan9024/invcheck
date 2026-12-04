@@ -123,3 +123,8 @@ def test_reflection_prompt_generation():
     prompt = res.to_reflection_prompt()
     assert "CRITICAL" in prompt
     assert "grand_total" in prompt
+
+def test_xml_security_guards():
+    import pytest
+    with pytest.raises(ValueError): invcheck.verify('<!DOCTYPE Invoice><Invoice/>')
+    with pytest.raises(ValueError): invcheck.verify('<!ENTITY x "boom"><Invoice/>')
