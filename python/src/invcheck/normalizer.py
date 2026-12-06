@@ -3,6 +3,7 @@
 import json
 import re
 import xml.etree.ElementTree as ET
+import copy
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Union
@@ -90,6 +91,8 @@ def from_aws_textract(expense_json: Dict[str, Any]) -> CanonicalInvoice:
     for field in doc.get("SummaryFields", []):
         type_name = field.get("Type", {}).get("Text", "").upper()
         val_str = field.get("ValueDetection", {}).get("Text", "")
+        evidence = field.get("ValueDetection", {})
+        evidence_value = {key: evidence[key] for key in ("Confidence", "Geometry", "PageNumber") if key in evidence}
         if "INVOICE_RECEIPT_ID" in type_name or "INVOICE_NUMBER" in type_name:
             inv.invoice_number = val_str
         elif "INVOICE_RECEIPT_DATE" in type_name:
@@ -104,6 +107,8 @@ def from_aws_textract(expense_json: Dict[str, Any]) -> CanonicalInvoice:
             inv.tax_total = clean_decimal(val_str)
         elif "TOTAL" in type_name and "SUBTOTAL" not in type_name:
             inv.grand_total = clean_decimal(val_str)
+        if evidence_value:
+            inv.field_evidence[type_name.casefold()] = {"text": val_str, **evidence_value, "extractor": "aws_textract"}
 
     for group in doc.get("LineItemGroups", []):
         for line in group.get("LineItems", []):
@@ -137,6 +142,10 @@ def from_azure_doc_ai(azure_json: Dict[str, Any]) -> CanonicalInvoice:
         f = fields.get(key, {})
         return f.get("value") or f.get("content")
 
+    for evidence_name, evidence_field in fields.items():
+        if isinstance(evidence_field, dict) and any(key in evidence_field for key in ("confidence", "boundingBox", "spans", "content")):
+            inv.field_evidence[evidence_name] = {key: evidence_field[key] for key in ("confidence", "boundingBox", "spans", "content") if key in evidence_field} | {"extractor": "azure_document_intelligence"}
+
     inv.invoice_number = str(get_val("InvoiceId") or "") or None
     inv.invoice_date = str(get_val("InvoiceDate") or "") or None
     inv.due_date = str(get_val("DueDate") or "") or None
@@ -165,42 +174,67 @@ def from_azure_doc_ai(azure_json: Dict[str, Any]) -> CanonicalInvoice:
 def from_xml_invoice(xml_str: str) -> CanonicalInvoice:
     """Zero-dependency parser for European Factur-X, ZUGFeRD, and Peppol UBL XML invoices."""
     if len(xml_str.encode("utf-8")) > 5_000_000:
-        raise ValueError("XML payload exceeds 5 MB safety limit")
+        raise ValueError("XML_SECURITY_PAYLOAD_TOO_LARGE")
     if re.search(r"<!\s*(DOCTYPE|ENTITY)\b", xml_str, re.IGNORECASE):
-        raise ValueError("DOCTYPE and ENTITY declarations are rejected")
+        raise ValueError("XML_SECURITY_DTD_OR_ENTITY_REJECTED")
+    if re.search(r"<!\s*\[\s*ENTITY", xml_str, re.IGNORECASE):
+        raise ValueError("XML_SECURITY_ENTITY_REJECTED")
     depth = 0
     max_depth = 0
-    for token in re.findall(r"<(/?)[A-Za-z_][^>]*?>", xml_str):
-        if token == "/": depth -= 1
-        else: depth += 1; max_depth = max(max_depth, depth)
-        if depth > 64: raise ValueError("XML nesting exceeds safety limit")
+    for token_match in re.finditer(r"<\s*(/?)\s*[A-Za-z_][^>]*?>", xml_str):
+        token = token_match.group(0)
+        if token_match.group(1) == "/":
+            depth -= 1
+        elif not re.search(r"/\s*>$", token):
+            depth += 1
+            max_depth = max(max_depth, depth)
+        if depth > 64:
+            raise ValueError("XML_SECURITY_NESTING_TOO_DEEP")
     inv = CanonicalInvoice()
-    # Strip XML namespaces for uniform querying
-    clean_xml = re.sub(r'\sxmlns(?::\w+)?="[^"]+"', "", xml_str, count=0)
-    root = ET.fromstring(clean_xml)
+    try:
+        root = ET.fromstring(xml_str)
+    except ET.ParseError as exc:
+        raise ValueError(f"XML_SYNTAX_ERROR: {exc}") from exc
+
+    def local_name(tag: str) -> str:
+        return tag.rsplit("}", 1)[-1].split(":")[-1]
 
     def find_text_in(parent: ET.Element, *tags: str) -> Optional[str]:
-        for tag in tags:
-            elem = parent.find(f".//{tag}")
-            if elem is not None and elem.text:
+        wanted = {tag.casefold() for tag in tags}
+        for elem in parent.iter():
+            if local_name(elem.tag).casefold() in wanted and elem.text:
                 return elem.text.strip()
+        for tag in tags:
+            candidate = parent.find(f".//{tag}")
+            if candidate is not None and candidate.text:
+                return candidate.text.strip()
         return None
 
     def find_text(*tags: str) -> Optional[str]:
         return find_text_in(root, *tags)
 
-    inv.invoice_number = find_text("ID", "InvoiceNumber")
-    inv.invoice_date = find_text("IssueDate", "DateTimeString")
+    exchanged_document = next((element for element in root.iter() if local_name(element.tag) == "ExchangedDocument"), None)
+    inv.invoice_number = find_text_in(exchanged_document, "ID") if exchanged_document is not None else find_text("ID", "InvoiceNumber")
+    inv.invoice_number = inv.invoice_number or find_text("ID", "InvoiceNumber")
+    inv.invoice_date = find_text_in(exchanged_document, "DateTimeString", "IssueDate") if exchanged_document is not None else find_text("IssueDate", "DateTimeString")
+    inv.invoice_date = inv.invoice_date or find_text("IssueDate", "DateTimeString")
     inv.due_date = find_text("DueDate")
+    inv.currency = find_text("DocumentCurrencyCode", "InvoiceCurrencyCode", "CurrencyCode") or inv.currency
     inv.supplier_name = find_text("RegistrationName", "Name")
     inv.supplier_vat = find_text("CompanyID", "VATRegistration")
     inv.supplier_iban = find_text("IBANID")
+    for financial_account in root.iter():
+        if local_name(financial_account.tag) == "PayeeFinancialAccount":
+            account_id = find_text_in(financial_account, "ID", "IBANID")
+            if account_id:
+                inv.supplier_iban = account_id
+                break
 
     inv.subtotal = clean_decimal(find_text("LineExtensionAmount", "TaxBasisTotalAmount"))
-    inv.tax_total = clean_decimal(find_text("TaxTotalAmount", "TaxTotal"))
+    inv.tax_total = clean_decimal(find_text("TaxTotalAmount", "TaxTotal", "TaxAmount"))
     inv.grand_total = clean_decimal(find_text("GrandTotalAmount", "PayableAmount"))
 
-    lines = root.findall(".//InvoiceLine") + root.findall(".//IncludedSupplyChainTradeLineItem")
+    lines = [elem for elem in root.iter() if local_name(elem.tag) in {"InvoiceLine", "CreditNoteLine", "IncludedSupplyChainTradeLineItem"}]
     for line in lines:
         desc = find_text_in(line, "Name", "Item/Name", "SpecifiedTradeProduct/Name") or "Item"
         qty = clean_decimal(find_text_in(line, "InvoicedQuantity", "BilledQuantity"), default="1.0")
@@ -216,6 +250,8 @@ def from_xml_invoice(xml_str: str) -> CanonicalInvoice:
 
 def normalize_invoice(payload: Union[Dict[str, Any], str, Path]) -> CanonicalInvoice:
     """Universal parser that ingests Textract, Azure, raw LLM strings, XML, or standard dicts."""
+    if isinstance(payload, CanonicalInvoice):
+        return copy.deepcopy(payload)
     if isinstance(payload, Path) or (isinstance(payload, str) and (payload.endswith(".json") or payload.endswith(".xml"))):
         p = Path(payload)
         if p.exists():

@@ -1,34 +1,27 @@
-# invcheck
+# invcheck 2.1.0 for TypeScript
 
-Deterministic financial-integrity verification for AI-extracted invoices and related financial documents.
+Zero-runtime-dependency deterministic financial integrity and e-invoice pre-flight verification.
 
 ```bash
 npm install invcheck
 ```
 
 ```ts
-import { verifyInvoice, fromDocling, toLLMFeedback } from 'invcheck';
+import { verifyInvoice, checkFile, validateEInvoice } from 'invcheck';
 
-const report = verifyInvoice(fromDocling(extractedJson));
-if (!report.isValid) console.error(toLLMFeedback(report));
+const report = verifyInvoice(invoiceJson, { mode: 'strict' });
+if (!report.isValid) console.error(report.findings);
 ```
 
-The TypeScript package provides exact decimal arithmetic, extraction adapters, identifier checksums, tax checks, MCP handlers, and explicit repair helpers. Verification is read-only. Repairs should be treated as proposals and reviewed before accounting or payment use.
+The core uses exact scaled-integer decimal math. `strict` is read-only; `normalize` canonicalizes; `repair` emits guarded RFC 6902 proposals and re-verifies. XML parsing rejects DTD/entity declarations and excessive nesting. EN 16931/XRechnung/Peppol support is pure-code deterministic pre-flight validation, not an implicit KoSIT/CEN Schematron certification.
 
-Default rounding is commercial `HALF_UP`; `HALF_EVEN` is explicit opt-in compatibility behavior. The package does not replace official EN 16931/Schematron validators.
+Subpaths support `ids`, `tax`, `en16931`, `adapters`, `zod`, `ai`, `match`, `cli`, and `mcp`. The package publishes both ESM and CommonJS entry points plus type declarations.
 
-## CLI
-
-```bash
-npx invcheck invoice.json
-npx invcheck invoice.json --repair suggest --out repaired.json
-```
-
-## Development
+v2.1 adds deterministic `toUblXml`/`toCiiXml` conversion, XSS-safe `renderHtml`, DATEV `toDatevExtf`, payout reconciliation, deterministic fuzz suites, AP forensic signals, W3C PROV/OpenTelemetry-compatible telemetry, `doctor`, `skill`, `convert`, `view`, and `fuzz` CLI commands. These remain zero-runtime-dependency APIs.
 
 ```bash
-npm ci
-npm test
+npx invcheck verify invoice.json --format json
+npx invcheck bench
 ```
 
 MIT License.

@@ -7,6 +7,11 @@ export interface InvCheckOptions {
   currency?: string;
   profile?: string;
   compliance?: string;
+  mode?: 'strict' | 'normalize' | 'repair';
+  pack?: string;
+  knownVendors?: Record<string, string | string[]>;
+  rawSourceText?: string;
+  ocrTokens?: Array<string | { text?: string }>;
 }
 
 export type DecimalInput = number | string;
@@ -54,6 +59,7 @@ export interface NormalizedInvoice {
     abn?: string;
   };
   raw: Record<string, unknown>;
+  provenance?: Record<string, unknown>;
 }
 
 export type ErrorSeverity = 'ERROR' | 'WARNING';
@@ -80,6 +86,14 @@ export interface VerificationReport {
     extractedGrandTotal?: DecimalInput;
     reconciled: boolean;
   };
+  mode?: 'strict' | 'normalize' | 'repair';
+  status?: 'VALID' | 'INVALID';
+  triage?: 'AUTO_APPROVE' | 'AUTO_REPAIRED_REVIEW' | 'HUMAN_ESCALATE';
+  findings?: ValidationError[];
+  provenance?: Record<string, unknown>;
+  auditReceipt?: Record<string, unknown>;
+  normalizedInvoice?: NormalizedInvoice;
+  patches?: unknown[];
 }
 
 export interface FieldChange {
@@ -88,6 +102,9 @@ export interface FieldChange {
   newValue: unknown;
   reason: string;
   confidence: number;            // 0.00 to 1.00
+  classification?: 'EXACT' | 'DERIVED' | 'HYPOTHESIS';
+  ruleId?: string;
+  inputHash?: string;
 }
 
 export interface RepairResult {

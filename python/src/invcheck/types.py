@@ -84,7 +84,8 @@ class CanonicalInvoice:
             "amount_paid": float(self.amount_paid),
             "amount_due": float(self.amount_due) if self.amount_due is not None else None
             ,"withholding_tax": float(self.withholding_tax), "retention_amount": float(self.retention_amount), "tax_inclusive": self.tax_inclusive,
-            "provenance": self.provenance
+            "provenance": self.provenance,
+            "field_evidence": self.field_evidence,
         }
 
 
@@ -121,6 +122,12 @@ class VerificationResult:
     fixes_applied: List[str] = field(default_factory=list)
     patches: List[Dict[str, Any]] = field(default_factory=list)
     status_gates: Dict[str, str] = field(default_factory=dict)
+    # v2 report fields are optional so the 1.x constructor/API remains valid.
+    mode: str = "strict"
+    triage: str = "HUMAN_ESCALATE"
+    provenance: Dict[str, Any] = field(default_factory=dict)
+    audit_receipt: Dict[str, Any] = field(default_factory=dict)
+    normalized_invoice: Optional[CanonicalInvoice] = None
 
     @property
     def summary(self) -> str:
@@ -141,8 +148,28 @@ class VerificationResult:
             "fixes_applied": self.fixes_applied,
             "patches": self.patches,
             "status_gates": self.status_gates,
-            "repaired_invoice": self.repaired_invoice.to_dict() if self.repaired_invoice else None
+            "repaired_invoice": self.repaired_invoice.to_dict() if self.repaired_invoice else None,
+            "mode": self.mode,
+            "status": "VALID" if self.is_valid else "INVALID",
+            "triage": self.triage,
+            "findings": [i.to_dict() for i in self.issues],
+            "provenance": self.provenance,
+            "audit_receipt": self.audit_receipt,
+            "normalized_invoice": self.normalized_invoice.to_dict() if self.normalized_invoice else None,
         }
+
+    @property
+    def findings(self) -> List[VerificationIssue]:
+        return self.issues
+
+    @property
+    def status(self) -> str:
+        return "VALID" if self.is_valid else "INVALID"
+
+    @property
+    def isValid(self) -> bool:
+        """Small camelCase bridge for JSON/TypeScript-oriented callers."""
+        return self.is_valid
 
     def to_reflection_prompt(self) -> str:
         """Generate structured feedback to feed back into an LLM self-correction loop."""
@@ -162,3 +189,8 @@ class VerificationResult:
 
     def to_llm_feedback(self) -> str:
         return self.to_reflection_prompt()
+
+
+# Public v2 spelling.  It intentionally aliases the stable result object so
+# callers can migrate without maintaining two incompatible report models.
+VerificationReport = VerificationResult

@@ -1,20 +1,21 @@
 [build-system]
-requires = ["setuptools>=61.0"]
+requires = ["setuptools>=77.0.0"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "invcheck"
-version = "1.3.0"
-description = "Deterministic financial integrity gate for AI invoice, receipt, PO, and credit-note pipelines."
+version = "2.1.0"
+description = "PIP-first deterministic financial integrity, AI-extraction verification, and e-invoice pre-flight engine."
 readme = "README.md"
 requires-python = ">=3.10"
 license = "MIT"
+license-files = ["LICENSE"]
 authors = [
     { name = "Rohan Wandre", email = "rohanwandre9024@gmail.com" }
 ]
 dependencies = []
-keywords = ["invoice", "receipt", "purchase-order", "credit-note", "en16931", "docling", "pydanticai", "ocr", "llm", "mcp", "json-patch"]
-classifiers = ["Development Status :: 4 - Beta", "Programming Language :: Python :: 3"]
+keywords = ["invoice", "einvoice", "en16931", "xrechnung", "zugferd", "factur-x", "peppol", "docling", "markitdown", "pydantic", "pydantic-ai", "instructor", "ocr", "gst", "iban", "vat", "mcp"]
+classifiers = ["Development Status :: 5 - Production/Stable", "Framework :: Pytest", "Topic :: Office/Business :: Financial :: Accounting", "Topic :: Scientific/Engineering :: Artificial Intelligence", "Typing :: Typed", "Programming Language :: Python :: 3", "Programming Language :: Python :: 3.10", "Programming Language :: Python :: 3.11", "Programming Language :: Python :: 3.12", "Programming Language :: Python :: 3.13"]
 
 [project.urls]
 Homepage = "https://github.com/rohan9024/invcheck"
@@ -22,17 +23,30 @@ Repository = "https://github.com/rohan9024/invcheck"
 Issues = "https://github.com/rohan9024/invcheck/issues"
 
 [project.optional-dependencies]
-dev = [
-    "pytest>=7.0.0",
-    "hypothesis>=6.100"
-]
+pydantic = ["pydantic>=2.0"]
+ai = ["pydantic>=2.0", "pydantic-ai", "instructor", "langchain-core"]
+docling = ["docling-core"]
+markitdown = ["markitdown"]
+pdf = ["pypdf"]
+eu = []
+in = []
+data = ["duckdb", "polars", "pandas"]
+fastapi = ["fastapi"]
+all = ["pydantic>=2.0", "pydantic-ai", "instructor", "langchain-core", "docling-core", "markitdown", "pypdf", "duckdb", "polars", "pandas", "fastapi"]
+dev = ["pytest>=7.0.0", "hypothesis>=6.100", "mypy", "ruff"]
 
 [project.scripts]
 invcheck = "invcheck.cli:main"
-invcheck-mcp = "invcheck.mcp:serve_stdio"
+invcheck-mcp = "invcheck.mcp:main"
 
 [project.entry-points."markitdown.plugin"]
-invcheck = "invcheck.markitdown_plugin"
+invcheck = "invcheck.plugins.markitdown"
+
+[project.entry-points.pytest11]
+invcheck = "invcheck.pytest_plugin"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+invcheck = ["py.typed", "skills/invcheck/*.md", "skills/invcheck/references/*.md"]

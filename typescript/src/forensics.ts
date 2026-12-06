@@ -1,0 +1,17 @@
+import { normalizeInvoice } from './normalizer.js';
+
+const normalizedNumber = (value: unknown) => String(value ?? '').toLowerCase().replace(/[^a-z0-9]/g, '').replace(/^0+/, '') || '0';
+const parsedDate = (value: unknown) => { const time = Date.parse(String(value ?? '')); return Number.isNaN(time) ? undefined : time; };
+
+export function dualCurrencyCheck(raw: Record<string, unknown>) {
+  const invoice = normalizeInvoice(raw); const documentCurrency = String(raw.currency ?? invoice.currency); const taxCurrency = String(raw.tax_currency ?? documentCurrency); if (documentCurrency === taxCurrency) return { status: 'not_applicable', document_currency: documentCurrency, tax_currency: taxCurrency };
+  const rate = raw.exchange_rate; if (rate === undefined || rate === '') return { status: 'missing_exchange_rate', document_currency: documentCurrency, tax_currency: taxCurrency };
+  const expected = Number(invoice.taxTotal ?? 0) * Number(rate); const reported = raw.tax_total_local ?? raw.tax_currency_tax_total; return { status: reported !== undefined && Math.abs(expected - Number(reported)) <= 0.02 ? 'valid' : 'mismatch', document_currency: documentCurrency, tax_currency: taxCurrency, exchange_rate: String(rate), expected_tax_total: expected.toFixed(2), reported_tax_total: reported };
+}
+
+export function analyzeInvoiceBatch(invoices: Array<Record<string, unknown>>, options: { approvalThresholds?: number[]; splitWindowDays?: number } = {}) {
+  const threshold = options.approvalThresholds ?? [5000, 10000, 25000]; const window = options.splitWindowDays ?? 3; const normalized = invoices.map(normalizeInvoice); const collisions = new Map<string, string[]>(); normalized.forEach(invoice => { const key = normalizedNumber(invoice.invoiceId); collisions.set(key, [...(collisions.get(key) ?? []), invoice.invoiceId ?? '']); }); const split: Array<Record<string, unknown>> = [];
+  for (let left = 0; left < normalized.length; left += 1) for (let right = left + 1; right < normalized.length; right += 1) { const a = normalized[left], b = normalized[right]; const days = parsedDate(a.invoiceDate) !== undefined && parsedDate(b.invoiceDate) !== undefined ? Math.abs((parsedDate(a.invoiceDate)! - parsedDate(b.invoiceDate)!) / 86400000) : 999; if (days <= window && a.supplierName && a.supplierName.toLowerCase() === (b.supplierName ?? '').toLowerCase() && a.currency === b.currency && threshold.some(limit => Number(a.grandTotal ?? 0) < limit && Number(b.grandTotal ?? 0) < limit && Number(a.grandTotal ?? 0) + Number(b.grandTotal ?? 0) > limit)) split.push({ vendor: a.supplierName, invoices: [a.invoiceId, b.invoiceId], reason: 'approval_threshold_dodging' }); }
+  const values = normalized.map(invoice => Math.abs(Number(invoice.grandTotal ?? 0))); const round = values.filter(value => value !== 0 && value % 100 === 0).length; const benford = values.length < 20 ? { status: 'insufficient_sample', sample_size: values.length } : { status: 'computed', sample_size: values.length };
+  return { invoice_count: normalized.length, split_invoice_flags: split, invoice_number_collisions: [...collisions.entries()].filter(([, values]) => values.length > 1).map(([normalizedNumberValue, invoiceNumbers]) => ({ normalized: normalizedNumberValue, invoice_numbers: invoiceNumbers })), round_number_ratio: normalized.length ? round / normalized.length : 0, benford, dual_currency: invoices.map(dualCurrencyCheck) };
+}

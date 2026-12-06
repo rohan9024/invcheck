@@ -1,7 +1,7 @@
 {
   "name": "invcheck",
   "mcpName": "io.github.rohan9024/invcheck",
-  "version": "1.3.0",
+  "version": "2.1.0",
   "description": "Deterministic Arithmetic, Tax & E-Invoice JSON Verifier and Auto-Repair Engine for Docling, MarkItDown, and VLM Extractors",
   "main": "./dist/index.js",
   "module": "./dist/index.mjs",
@@ -13,6 +13,22 @@
       "require": "./dist/index.js",
       "default": "./dist/index.mjs"
     },
+    "./ids": { "types": "./dist/ids.d.ts", "import": "./dist/ids.js", "require": "./dist/ids.js", "default": "./dist/ids.js" },
+    "./tax": { "types": "./dist/tax.d.ts", "import": "./dist/tax.js", "require": "./dist/tax.js", "default": "./dist/tax.js" },
+    "./en16931": { "types": "./dist/en16931.d.ts", "import": "./dist/en16931.js", "require": "./dist/en16931.js", "default": "./dist/en16931.js" },
+    "./adapters": { "types": "./dist/adapters.d.ts", "import": "./dist/adapters.js", "require": "./dist/adapters.js", "default": "./dist/adapters.js" },
+    "./zod": { "types": "./dist/zod.d.ts", "import": "./dist/zod.js", "require": "./dist/zod.js", "default": "./dist/zod.js" },
+    "./ai": { "types": "./dist/ai.d.ts", "import": "./dist/ai.js", "require": "./dist/ai.js", "default": "./dist/ai.js" },
+    "./match": { "types": "./dist/match.d.ts", "import": "./dist/match.js", "require": "./dist/match.js", "default": "./dist/match.js" },
+    "./cli": { "types": "./dist/cli.d.ts", "import": "./dist/cli.js", "require": "./dist/cli.js", "default": "./dist/cli.js" },
+    "./mcp": { "types": "./dist/mcp.d.ts", "import": "./dist/mcp.js", "require": "./dist/mcp.js", "default": "./dist/mcp.js" },
+    "./accounting": { "types": "./dist/accounting.d.ts", "import": "./dist/accounting.js", "require": "./dist/accounting.js", "default": "./dist/accounting.js" },
+    "./forensics": { "types": "./dist/forensics.d.ts", "import": "./dist/forensics.js", "require": "./dist/forensics.js", "default": "./dist/forensics.js" },
+    "./telemetry": { "types": "./dist/telemetry.d.ts", "import": "./dist/telemetry.js", "require": "./dist/telemetry.js", "default": "./dist/telemetry.js" },
+    "./html": { "types": "./dist/html.d.ts", "import": "./dist/html.js", "require": "./dist/html.js", "default": "./dist/html.js" },
+    "./fuzz": { "types": "./dist/fuzz.d.ts", "import": "./dist/fuzz.js", "require": "./dist/fuzz.js", "default": "./dist/fuzz.js" },
+    "./skill": { "types": "./dist/skill.d.ts", "import": "./dist/skill.js", "require": "./dist/skill.js", "default": "./dist/skill.js" },
+    "./doctor": { "types": "./dist/doctor.d.ts", "import": "./dist/doctor.js", "require": "./dist/doctor.js", "default": "./dist/doctor.js" },
     "./package.json": "./package.json"
   },
   "bin": {

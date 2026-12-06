@@ -1,0 +1,1 @@
+{"name":"Gmail Docling invcheck XRechnung","nodes":[{"name":"Verify","type":"n8n-nodes-invcheck.invcheck","parameters":{"operation":"verify"}}],"connections":{},"active":false,"settings":{},"versionId":"invcheck-2.0.0"}

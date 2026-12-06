@@ -1,0 +1,12 @@
+- id: invcheck-verify
+  name: invcheck verify staged invoice files
+  entry: invcheck verify
+  language: python
+  types_or: [json, xml]
+  pass_filenames: true
+- id: invcheck-scan
+  name: invcheck scan staged invoice files
+  entry: invcheck scan
+  language: python
+  types_or: [json, xml]
+  pass_filenames: true

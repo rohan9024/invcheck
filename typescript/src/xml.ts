@@ -13,14 +13,18 @@ export function parseXmlInvoice(xml: string): NormalizedInvoice {
     for (const name of names) { const m = xml.match(new RegExp(`<[^>]*:?${name}[^>]*>([^<]*)<\\/[^>]*:?${name}>`, 'i')); if (m) return m[1].trim(); }
     return undefined;
   };
-  const lines = [...xml.matchAll(/<(?:[A-Za-z0-9_]+:)?(?:InvoiceLine|CreditNoteLine)[^>]*>([\s\S]*?)<\/(?:[A-Za-z0-9_]+:)?(?:InvoiceLine|CreditNoteLine)>/gi)].map(m => {
+  const documentBlock = xml.match(/<(?:[A-Za-z0-9_]+:)?ExchangedDocument\b[^>]*>([\s\S]*?)<\/(?:[A-Za-z0-9_]+:)?ExchangedDocument>/i)?.[1];
+  const documentText = (names: string[]) => documentBlock ? names.map(name => documentBlock.match(new RegExp(`<[^>]*:?${name}[^>]*>([^<]*)<\\/[^>]*:?${name}>`, 'i'))?.[1]).find(Boolean) : undefined;
+  const lines = [...xml.matchAll(/<(?:[A-Za-z0-9_]+:)?(?:InvoiceLine|CreditNoteLine|IncludedSupplyChainTradeLineItem)[^>]*>([\s\S]*?)<\/(?:[A-Za-z0-9_]+:)?(?:InvoiceLine|CreditNoteLine|IncludedSupplyChainTradeLineItem)>/gi)].map(m => {
     const body = m[1]; const get = (n: string[]) => n.map(x => body.match(new RegExp(`<[^>]*:?${x}[^>]*>([^<]*)<\\/[^>]*:?${x}>`, 'i'))?.[1]).find(Boolean);
-    return { description: get(['Name']) ?? 'Item', quantity: get(['InvoicedQuantity', 'CreditedQuantity']) ?? '1', unit_price: get(['PriceAmount']) ?? '0', line_total: get(['LineExtensionAmount', 'LineTotalAmount']) ?? '0' };
+    return { description: get(['Name']) ?? 'Item', quantity: get(['InvoicedQuantity', 'CreditedQuantity', 'BilledQuantity']) ?? '1', unit_price: get(['PriceAmount', 'ChargeAmount']) ?? '0', line_total: get(['LineExtensionAmount', 'LineTotalAmount']) ?? '0' };
   });
   const normalizedLines: NormalizedLineItem[] = lines.map(line => ({ description: line.description, quantity: line.quantity, unitPrice: line.unit_price, lineTotal: line.line_total, raw: line }));
+  const account = xml.match(/<(?:[A-Za-z0-9_]+:)?(?:PayeeFinancialAccount|PayeePartyCreditorFinancialAccount)\b[^>]*>[\s\S]*?<(?:[A-Za-z0-9_]+:)?(?:ID|IBANID)[^>]*>([^<]*)<\/(?:[A-Za-z0-9_]+:)?(?:ID|IBANID)>/i)?.[1];
+  const sellerName = xml.match(/<(?:[A-Za-z0-9_]+:)?SellerTradeParty\b[^>]*>[\s\S]*?<(?:[A-Za-z0-9_]+:)?Name[^>]*>([^<]*)<\/(?:[A-Za-z0-9_]+:)?Name>/i)?.[1];
   return {
-    invoiceId: text(['ID', 'InvoiceNumber']), currency: text(['DocumentCurrencyCode', 'CurrencyCode']),
-    subtotal: text(['TaxExclusiveAmount', 'LineExtensionAmount']), taxTotal: text(['TaxTotalAmount']), grandTotal: text(['PayableAmount', 'GrandTotalAmount']),
-    items: normalizedLines, taxBrackets: [], identifiers: { iban: text(['IBANID', 'IBAN']), vatId: text(['CompanyID', 'VATRegistration']) }, raw: { xml }
+    invoiceId: documentText(['ID']) ?? text(['InvoiceNumber', 'ID']), invoiceDate: documentText(['DateTimeString']) ?? text(['IssueDate']), supplierName: sellerName ?? text(['RegistrationName', 'PartyName', 'Name']), currency: text(['DocumentCurrencyCode', 'InvoiceCurrencyCode', 'CurrencyCode']),
+    subtotal: text(['TaxExclusiveAmount', 'LineExtensionAmount', 'TaxBasisTotalAmount']), taxTotal: text(['TaxTotalAmount', 'TaxAmount']), grandTotal: text(['PayableAmount', 'GrandTotalAmount']),
+    items: normalizedLines, taxBrackets: [], identifiers: { iban: text(['IBANID', 'IBAN']) ?? account, vatId: text(['CompanyID', 'VATRegistration']) }, raw: { xml }
   };
 }

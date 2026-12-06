@@ -1,0 +1,21 @@
+{
+  "invoice_number": "FIX-0349",
+  "invoice_date": "2026-01-01",
+  "currency": "EUR",
+  "line_items": [
+    {
+      "description": "Fixture item 349",
+      "quantity": "5",
+      "unit_price": "10.49",
+      "line_total": "52.45"
+    }
+  ],
+  "subtotal": "52.45",
+  "tax_total": "0.00",
+  "grand_total": "52.45",
+  "fixture_provenance": "synthetic deterministic conformance fixture",
+  "expected": {
+    "is_valid": true,
+    "rule_ids": []
+  }
+}

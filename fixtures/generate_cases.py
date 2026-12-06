@@ -4,7 +4,7 @@ from pathlib import Path
 
 root = Path(__file__).parent / "cases"
 root.mkdir(parents=True, exist_ok=True)
-for i in range(200):
+for i in range(500):
     qty = (i % 5) + 1
     price = f"{(i % 17) + 1}.{i % 100:02d}"
     total = f"{qty * float(price):.2f}"

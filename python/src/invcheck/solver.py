@@ -1,8 +1,48 @@
 """Deterministic self-healing constraint solver for OCR drifts and LLM hallucinations."""
 
 from decimal import Decimal
-from typing import List, Tuple
+from typing import Any, List, Tuple
 from invcheck.types import CanonicalInvoice
+from invcheck.normalizer import normalize_invoice
+
+
+def solve_ocr_hypotheses(payload: Any) -> List[dict[str, Any]]:
+    """Return deterministic, non-applied OCR repair hypotheses.
+
+    The solver never mutates the invoice. Every suggestion carries a guarded
+    JSON pointer patch and is classified as a hypothesis for human review.
+    """
+    invoice = payload if isinstance(payload, CanonicalInvoice) else normalize_invoice(payload)
+    substitutions = {"8": "3", "3": "8", "0": "8", "1": "7", "7": "1", "5": "6", "6": "5", "4": "9", "9": "4"}
+    hypotheses: List[dict[str, Any]] = []
+    for index, item in enumerate(invoice.line_items):
+        expected = (item.quantity * item.unit_price - item.discount).quantize(Decimal("0.01"))
+        if expected == item.line_total.quantize(Decimal("0.01")):
+            continue
+        actual_text = format(item.line_total, "f")
+        candidates = set()
+        for position, character in enumerate(actual_text):
+            replacement = substitutions.get(character)
+            if replacement:
+                candidates.add(actual_text[:position] + replacement + actual_text[position + 1:])
+        for candidate in candidates:
+            try:
+                if Decimal(candidate).quantize(Decimal("0.01")) == expected:
+                    hypotheses.append({"path": f"/line_items/{index}/line_total", "candidate": candidate, "classification": "HYPOTHESIS", "confidence": 0.72, "reason": "single-digit OCR confusion produces exact quantity × unit price"})
+            except Exception:
+                continue
+        for factor in (Decimal("10"), Decimal("0.1")):
+            if (item.line_total * factor).quantize(Decimal("0.01")) == expected:
+                hypotheses.append({"path": f"/line_items/{index}/line_total", "candidate": str((item.line_total * factor).quantize(Decimal("0.01"))), "classification": "HYPOTHESIS", "confidence": 0.65, "reason": f"decimal shift hypothesis ({factor}×)"})
+        if item.tax_rate is not None:
+            net = (item.quantity * item.unit_price / (Decimal("1") + item.tax_rate / Decimal("100"))).quantize(Decimal("0.01"))
+            if net == item.line_total.quantize(Decimal("0.01")):
+                hypotheses.append({"path": f"/line_items/{index}/line_total", "candidate": str(net), "classification": "DERIVED", "confidence": 0.6, "reason": "tax-inclusive unit price normalized to net"})
+        gross = item.quantity * item.unit_price
+        if gross and Decimal("0") <= item.line_total <= gross:
+            discount = (Decimal("1") - item.line_total / gross).quantize(Decimal("0.0001"))
+            hypotheses.append({"path": f"/line_items/{index}/discount", "candidate": str(discount), "classification": "HYPOTHESIS", "confidence": 0.45, "reason": "implied hidden line discount reconciles extracted total"})
+    return hypotheses
 
 
 def solve_and_heal(invoice: CanonicalInvoice) -> Tuple[CanonicalInvoice, List[str]]:

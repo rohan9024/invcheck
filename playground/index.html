@@ -1,0 +1,11 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>invcheck local playground</title>
+<style>body{font:16px system-ui;max-width:900px;margin:2rem auto;padding:0 1rem;background:#0f172a;color:#e2e8f0}textarea,pre{width:100%;min-height:180px;background:#1e293b;color:#e2e8f0;border:1px solid #475569;padding:1rem;box-sizing:border-box}button{padding:.6rem 1rem;margin:.5rem 0;border:0;border-radius:.4rem;background:#38bdf8;color:#082f49}#drop{border:2px dashed #64748b;padding:2rem;text-align:center;border-radius:.5rem}</style>
+<h1>invcheck playground</h1>
+<p>All processing stays in this browser tab. No upload or network request is performed.</p>
+<div id="drop">Drop JSON or XML here, or choose a file <input id="file" type="file" accept=".json,.xml,.csv,.pdf"></div>
+<textarea id="input" placeholder='{"line_items":[{"quantity":2,"unit_price":"10.00","line_total":"20.00"}],"subtotal":"20.00","tax_total":"0","grand_total":"20.00"}'></textarea>
+<button id="verify">Verify locally</button><button id="export">Export HTML report</button><pre id="output">Waiting for input…</pre>
+<script src="app.js"></script>

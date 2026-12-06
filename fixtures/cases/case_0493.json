@@ -1,0 +1,21 @@
+{
+  "invoice_number": "FIX-0493",
+  "invoice_date": "2026-01-01",
+  "currency": "EUR",
+  "line_items": [
+    {
+      "description": "Fixture item 493",
+      "quantity": "4",
+      "unit_price": "1.93",
+      "line_total": "7.72"
+    }
+  ],
+  "subtotal": "7.72",
+  "tax_total": "0.00",
+  "grand_total": "7.72",
+  "fixture_provenance": "synthetic deterministic conformance fixture",
+  "expected": {
+    "is_valid": true,
+    "rule_ids": []
+  }
+}

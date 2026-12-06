@@ -136,8 +136,8 @@ export function normalizeInvoice(rawInput: Record<string, unknown>): NormalizedI
   }
 
   // 4. Identifiers
-  const iban = String(findValue(root, ['iban', 'bank_account', 'iban_number', 'IBAN', 'account_number']) || '');
-  const vatId = String(findValue(root, ['vat_id', 'vat_number', 'tax_id', 'ust_id', 'siren', 'siret', 'VATNumber']) || '');
+  const iban = String(findValue(root, ['iban', 'supplier_iban', 'bank_account', 'iban_number', 'IBAN', 'account_number']) || '');
+  const vatId = String(findValue(root, ['vat_id', 'supplier_vat', 'vat_number', 'tax_id', 'ust_id', 'siren', 'siret', 'VATNumber']) || '');
   const ein = String(findValue(root, ['ein', 'federal_tax_id', 'us_ein', 'tax_ein']) || '');
   const abn = String(findValue(root, ['abn', 'australian_business_number']) || '');
 
@@ -164,6 +164,7 @@ export function normalizeInvoice(rawInput: Record<string, unknown>): NormalizedI
       ein: ein || undefined,
       abn: abn || undefined,
     },
-    raw: root
+    raw: root,
+    provenance: (root.provenance && typeof root.provenance === 'object') ? root.provenance as Record<string, unknown> : undefined
   };
 }

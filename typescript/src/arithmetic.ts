@@ -3,6 +3,8 @@ import { PreciseDecimal } from './decimal.js';
 import { validateABN, validateGermanVAT, validateIBAN, validateUKVAT, validateUSEIN } from './checksums.js';
 import { currencyMinorUnits } from './currency.js';
 import { PROFILES } from './profiles.js';
+import { makeAuditReceipt } from './audit.js';
+import { validateEInvoice } from './en16931.js';
 
 /**
  * Deterministic Arithmetic & E-Invoice Verifier.
@@ -20,8 +22,8 @@ export function verifyNormalizedInvoice(
   const profileName = options.profile;
   const profile = profileName ? PROFILES[profileName as keyof typeof PROFILES] : undefined;
   if (profileName && !profile) throw new Error(`Unknown document profile: ${profileName}`);
-  const compliance = options.compliance ?? 'generic';
-  if (!['generic', 'en16931', 'peppol', 'xrechnung'].includes(compliance)) {
+  const compliance = options.compliance ?? options.pack ?? 'generic';
+  if (!['generic', 'en16931', 'peppol', 'xrechnung', 'eu', 'eu-de', 'eu-fr', 'eu-peppol', 'in-gst'].includes(compliance)) {
     throw new Error(`Unknown compliance profile: ${compliance}`);
   }
   if (profile && profile.requiresNumber && !inv.invoiceId) {
@@ -32,6 +34,12 @@ export function verifyNormalizedInvoice(
   }
   if (compliance !== 'generic' && inv.taxTotal !== undefined && taxBreakdownMissing(inv)) {
     warnings.push({ code: 'COMPLIANCE_TAX_BREAKDOWN_MISSING', field: 'taxBrackets', severity: 'WARNING', message: `${compliance} compliance profile expects an explicit tax breakdown when tax is declared` });
+  }
+  if (compliance !== 'generic') {
+    const pack = validateEInvoice(inv, compliance);
+    for (const finding of pack.findings) {
+      if (finding.severity === 'fatal') errors.push({ code: String(finding.ruleId), field: String(finding.path), severity: 'ERROR', message: String(finding.message), expected: finding.expected == null ? undefined : String(finding.expected), actual: finding.actual == null ? undefined : String(finding.actual) });
+    }
   }
 
   const items = Array.isArray(inv.items) ? inv.items : [];
@@ -228,7 +236,7 @@ export function verifyNormalizedInvoice(
   const penalty = errors.length * 25 + warnings.length * 5;
   const score = Math.max(0, Math.min(100, 100 - (penalty / Math.max(1, totalChecks)) * 10));
 
-  return {
+  const report: VerificationReport = {
     isValid: errors.length === 0,
     score: Math.round(score),
     errors,
@@ -239,8 +247,16 @@ export function verifyNormalizedInvoice(
       computedGrandTotal: computedGrandTotal.toFixed(decimals),
       extractedGrandTotal: inv.grandTotal,
       reconciled: errors.length === 0
-    }
+    },
+    mode: options.mode ?? 'strict',
+    status: errors.length === 0 ? 'VALID' : 'INVALID',
+    triage: errors.length === 0 ? 'AUTO_APPROVE' : 'HUMAN_ESCALATE',
+    findings: [...errors, ...warnings],
+    provenance: inv.provenance ?? {},
+    normalizedInvoice: inv,
   };
+  report.auditReceipt = makeAuditReceipt(inv.raw, report.summary, [], errors.map(error => error.code));
+  return report;
 }
 
 function taxBreakdownMissing(inv: NormalizedInvoice): boolean {

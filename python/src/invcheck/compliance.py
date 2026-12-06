@@ -48,7 +48,18 @@ def validate_gstin(gstin: Optional[str]) -> bool:
     if not gstin:
         return True
     clean = re.sub(r"[\s\-]", "", gstin).upper()
-    return bool(re.match(r"^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$", clean))
+    if not re.match(r"^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$", clean):
+        return False
+    alphabet = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+    total = 0
+    body = clean[:14]
+    for index, character in enumerate(body):
+        value = alphabet.index(character)
+        factor = 2 if index % 2 == 0 else 1
+        product = value * factor
+        total += product // 36 + product % 36
+    check = (36 - (total % 36)) % 36
+    return clean[14] == alphabet[check]
 
 
 def _parse_date(d: Optional[str]) -> Optional[datetime.date]:

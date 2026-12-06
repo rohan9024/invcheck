@@ -6,8 +6,8 @@
   "license": "MIT",
   "main": "dist/nodes/Invcheck/Invcheck.node.js",
   "files": ["dist"],
-  "scripts": {"build": "esbuild nodes/Invcheck/Invcheck.node.ts --bundle --platform=node --format=cjs --external:n8n-workflow --outfile=dist/nodes/Invcheck/Invcheck.node.js"},
+  "scripts": {"build": "esbuild nodes/Invcheck/Invcheck.node.ts --bundle --platform=node --format=cjs --external:n8n-workflow --outfile=dist/nodes/Invcheck/Invcheck.node.js", "test": "npm run build"},
   "peerDependencies": {"n8n-workflow": "*"},
   "devDependencies": {"esbuild": "^0.24.0", "n8n-core": "latest", "n8n-workflow": "latest", "typescript": "^5.4.0"},
-  "n8n": {"nodes": ["dist/nodes/Invcheck/Invcheck.node.js"]}
+  "n8n": {"nodes": ["dist/nodes/Invcheck/Invcheck.node.js"], "credentials": []}
 }

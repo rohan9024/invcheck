@@ -1,6 +1,8 @@
 {
   "name": "io.github.rohan9024/invcheck",
   "description": "Deterministic financial integrity verification for AI-extracted documents",
-  "version": "1.3.0",
-  "packages": [{"registryType": "npm", "identifier": "invcheck", "version": "1.3.0"}, {"registryType": "pypi", "identifier": "invcheck", "version": "1.3.0"}]
+  "version": "2.1.0",
+  "packages": [{"registryType": "npm", "identifier": "invcheck", "version": "2.1.0"}, {"registryType": "pypi", "identifier": "invcheck", "version": "2.1.0"}],
+  "mcpName": "io.github.rohan9024/invcheck",
+  "tools": ["invcheck_verify", "invcheck_repair", "invcheck_check_file", "invcheck_validate_einvoice", "invcheck_audit_hybrid_pdf", "invcheck_match", "invcheck_check_id"]
 }

@@ -17,6 +17,22 @@ export * from './xml.js';
 export * from './reconciliation.js';
 export * from './patches.js';
 export * from './profiles.js';
+export * from './audit.js';
+export * from './ids.js';
+export * from './tax.js';
+export * from './en16931.js';
+export * from './ingestion.js';
+export * from './zod.js';
+export * from './ai.js';
+export * from './match.js';
+export * from './benchmark.js';
+export * from './html.js';
+export * from './accounting.js';
+export * from './fuzz.js';
+export * from './forensics.js';
+export * from './telemetry.js';
+export * from './skill.js';
+export * from './doctor.js';
 
 /**
  * Primary One-Liner Verifier API.

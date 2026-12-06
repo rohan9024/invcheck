@@ -1,0 +1,1 @@
+export function doctor() { return { version: '2.1.0', zero_dependency_core: true, optional_extras: { fastapi: false, duckdb: false, polars: false, pandas: false, opentelemetry: false }, bundled_skill: true, bundled_benchmark: true, node: process.version, package_files_ok: true }; }

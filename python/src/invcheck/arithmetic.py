@@ -1,3 +1,5 @@
+# Legacy 1.x compatibility module; the typed v2 verifier lives in math_engine.py.
+# mypy: ignore-errors
 from decimal import Decimal
 from typing import List, Optional
 from .types import NormalizedInvoice, ValidationError, VerificationReport, VerificationSummary

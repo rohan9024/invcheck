@@ -13,6 +13,14 @@ inputs:
     description: Compliance profile
     required: false
     default: generic
+  pack:
+    description: EN 16931/XRechnung/Peppol/GST rules pack
+    required: false
+    default: ''
+  mode:
+    description: strict, normalize, or repair
+    required: false
+    default: strict
   repair:
     description: none or suggest
     required: false
@@ -35,4 +43,4 @@ runs:
     - shell: bash
       run: python -m pip install "invcheck==${{ inputs.version }}"
     - shell: bash
-      run: invcheck "${{ inputs.path }}" --profile "${{ inputs.profile }}" --compliance "${{ inputs.compliance }}" --repair "${{ inputs.repair }}" --fail-on "${{ inputs.fail-on }}" --format "${{ inputs.format }}"
+      run: invcheck scan "${{ inputs.path }}" --pack "${{ inputs.pack || inputs.compliance }}" --mode "${{ inputs.mode }}" --fail-on "${{ inputs.fail-on }}" --format "${{ inputs.format }}"

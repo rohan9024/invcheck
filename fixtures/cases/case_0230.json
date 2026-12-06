@@ -1,0 +1,21 @@
+{
+  "invoice_number": "FIX-0230",
+  "invoice_date": "2026-01-01",
+  "currency": "EUR",
+  "line_items": [
+    {
+      "description": "Fixture item 230",
+      "quantity": "1",
+      "unit_price": "10.30",
+      "line_total": "10.30"
+    }
+  ],
+  "subtotal": "10.30",
+  "tax_total": "0.00",
+  "grand_total": "10.30",
+  "fixture_provenance": "synthetic deterministic conformance fixture",
+  "expected": {
+    "is_valid": true,
+    "rule_ids": []
+  }
+}

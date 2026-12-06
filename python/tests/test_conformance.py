@@ -4,8 +4,8 @@ import invcheck
 
 CASES = sorted((Path(__file__).parents[2] / "fixtures" / "cases").glob("*.json"))
 
-def test_shared_fixture_corpus_has_200_cases():
-    assert len(CASES) >= 200
+def test_shared_fixture_corpus_has_500_cases():
+    assert len(CASES) == 500
 
 def test_shared_fixtures_match_expected_validity():
     for path in CASES:
