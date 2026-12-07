@@ -22,12 +22,17 @@ MAX_FILE_BYTES = 25 * 1024 * 1024
 
 def _read_source(source: Any) -> tuple[bytes, str]:
     if isinstance(source, (str, Path)):
-        path = Path(source)
-        if path.exists():
-            data = path.read_bytes()
-            if len(data) > MAX_FILE_BYTES:
-                raise ValueError("FILE_TOO_LARGE: source exceeds 25 MB safety limit")
-            return data, path.suffix.lower()
+        try:
+            path = Path(source)
+            if path.exists():
+                data = path.read_bytes()
+                if len(data) > MAX_FILE_BYTES:
+                    raise ValueError("FILE_TOO_LARGE: source exceeds 25 MB safety limit")
+                return data, path.suffix.lower()
+        except (OSError, ValueError):
+            # Long XML/JSON strings and malformed path values are content,
+            # not filesystem paths. Fall through to the in-memory branch.
+            pass
         return str(source).encode("utf-8"), ""
     if isinstance(source, (bytes, bytearray, memoryview)):
         data = bytes(source)
