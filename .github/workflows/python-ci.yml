@@ -9,7 +9,6 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: { python-version: '${{ matrix.python-version }}' }
-      - run: python -m pip install -e ./python
-      - run: python -m pytest -q ./python/tests
       - run: python -m pip install -e './python[dev]'
+      - run: python -m pytest -q ./python/tests
       - run: python -m mypy ./python/src/invcheck --ignore-missing-imports
