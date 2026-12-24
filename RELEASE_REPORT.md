@@ -10,14 +10,14 @@ owner's authenticated command or the tag-triggered trusted-publishing workflow.
 
 | Gate | Exact observed result |
 |---|---|
-| Python regression suite | `34 passed` |
+| Python regression suite | `35 passed` |
 | TypeScript build and test suite | `npm test`: `23 passed`; `npm run build`: exit `0` |
 | Python static typing | `mypy src/invcheck`: `Success: no issues found in 62 source files` |
-| Zero-network core | `test_v30_default_verify_and_cli_make_no_network_calls`: passed; `34 passed` total |
+| Zero-network core | `test_v30_default_verify_and_cli_make_no_network_calls`: passed; `35 passed` total |
 | Shared parity corpus | TypeScript: `500 cases`, all matching |
 | Python built-in InvoiceBench | `500 cases`, `correct=500`, `accuracy=1.0`, zero false positives/negatives |
 | Fresh wheel build | `Successfully built invcheck-3.0.0.tar.gz and invcheck-3.0.0-py3-none-any.whl` |
-| Fresh npm tarball | `invcheck-3.0.0.tgz`, package size `79.0 kB`, shasum `41d6fef1f44f13d6aa6eeb0519ac791227eea8fb`, `0` runtime dependencies |
+| Fresh npm tarball | `invcheck-3.0.0.tgz`, package size `79.0 kB`, shasum `ff8a3525bfc6449618721d2a393e55fa869d8d91`, `0` runtime dependencies |
 | Fresh wheel install | `pip list`: only `invcheck 3.0.0`, `pip`, and `setuptools` |
 | Installed CLI | `doctor` reported `version: 3.0.0`, zero-dependency core, bundled skill, and bundled benchmark |
 | Installed CLI score | `cases=1`, `average_invcheck_score=100.0`, `PASS=1` |
@@ -38,9 +38,15 @@ owner's authenticated command or the tag-triggered trusted-publishing workflow.
   HMAC-bound payment authorization, offline evaluation/learning helpers,
   deterministic mock/fuzz helpers, privacy-aware HTML, badges, and portable
   audit bundles.
+- Python exposes the hero `InvoiceVerifier`, `heal`, and `guard` APIs; repair
+  proposals carry original/proposed values, preconditions, rollback patches,
+  affected fields, and post-repair verification status.
 - Python CLI now includes `score`, `mock`, `eval`, `learn`, `policy`, `audit`,
   `badge`, and `diff`; the GitHub Action emits Markdown summary, SARIF, JUnit,
   and a score output.
+- Supplier memory now records identity/payment-term baselines and fail-closed
+  anomaly decisions; YAML policy lists, inheritance, evaluation comparison,
+  and the full nine-file audit bundle are regression-tested.
 - The static playground includes the local corruption challenge, live
   PASS/FAIL/INDETERMINATE verdicts, privacy redaction, badge preview, report
   export, and Python/TypeScript snippets.
