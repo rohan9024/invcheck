@@ -9,6 +9,7 @@ permissions:
 jobs:
   python:
     runs-on: ubuntu-latest
+    environment: pypi
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -23,11 +24,25 @@ jobs:
         with: {packages-dir: python/dist/}
   npm:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: {node-version: '22', registry-url: 'https://registry.npmjs.org'}
       - run: npm ci && npm test
         working-directory: typescript
+      - name: Require npm publish credential
+        shell: bash
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          if [ -z "$NODE_AUTH_TOKEN" ]; then
+            echo "::error::Configure the repository NPM_TOKEN secret or npm Trusted Publishing before releasing."
+            exit 1
+          fi
       - run: npm publish --provenance --access public
         working-directory: typescript
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}

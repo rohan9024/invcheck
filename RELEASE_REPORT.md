@@ -2,9 +2,12 @@
 
 ## Release state
 
-The v3.0.0 source tree and release artifacts are prepared locally. No registry
-publish or GitHub push is claimed by this report; publishing still requires the
-owner's authenticated command or the tag-triggered trusted-publishing workflow.
+The v3.0.0 source tree is pushed to GitHub: `main` is at `1d997ca` and the
+annotated `v3.0.0` tag resolves to that commit. The first tag-triggered publish
+run reached both package jobs but failed at external credential configuration:
+PyPI reported `invalid-publisher` because the workflow lacked its `pypi`
+environment, and npm returned `404` because no usable `NPM_TOKEN` secret or npm
+Trusted Publisher was configured.
 
 ## Observed verification
 
@@ -28,6 +31,8 @@ owner's authenticated command or the tag-triggered trusted-publishing workflow.
 | README parity | Root/Python SHA-256: `0EF9C860AAA05FDEB8D15F2CB073623932E5669C3C7DEE397DE9CCF83A309181` for both |
 | Metadata | `server.json` parses successfully; package/skill versions are `3.0.0` |
 | Diff hygiene | `git diff --check` exited `0` (Git emitted only normal CRLF conversion warnings) |
+| GitHub push | `origin/main=1d997ca`; `v3.0.0^{}` resolves to `1d997ca` |
+| Tag publish workflow | Run `51567570639`: tests/build passed; PyPI and npm publication failed on external publisher configuration |
 
 ## Implemented trust-engine surfaces
 
@@ -68,8 +73,8 @@ git tag -a v3.0.0 -m "Release invcheck 3.0.0"
 git push origin v3.0.0
 ```
 
-The tag starts `.github/workflows/release.yml`, which publishes the Python
-wheel through PyPI Trusted Publishing and publishes npm with provenance. For a
-manual local release, run `bash scripts/publish_release.sh 3.0.0`, then follow
-its printed `twine upload` and `npm publish --provenance --access public`
-commands.
+The tag starts `.github/workflows/release.yml`. PyPI uses the `pypi` GitHub
+environment and npm requires the repository `NPM_TOKEN` secret; configure those
+external publisher settings before rerunning the tag workflow. For a manual
+local release, run `bash scripts/publish_release.sh 3.0.0`, then follow its
+printed `twine upload` and `npm publish --provenance --access public` commands.
