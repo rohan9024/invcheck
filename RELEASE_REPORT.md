@@ -2,9 +2,11 @@
 
 ## Release state
 
-The v3.0.0 source tree is pushed to GitHub: `main` is at `1d997ca` and the
-annotated `v3.0.0` tag resolves to that commit. The first tag-triggered publish
-run reached both package jobs but failed at external credential configuration:
+The v3.0.0 source tree is pushed to GitHub. `main` is at `bf516aa` with the
+credential-hardened publishing workflow, while the currently published
+annotated `v3.0.0` tag still resolves to the earlier release commit `1d997ca`.
+The first tag-triggered publish run reached both package jobs but failed at
+external credential configuration:
 PyPI reported `invalid-publisher` because the workflow lacked its `pypi`
 environment, and npm returned `404` because no usable `NPM_TOKEN` secret or npm
 Trusted Publisher was configured.
@@ -31,7 +33,7 @@ Trusted Publisher was configured.
 | README parity | Root/Python SHA-256: `0EF9C860AAA05FDEB8D15F2CB073623932E5669C3C7DEE397DE9CCF83A309181` for both |
 | Metadata | `server.json` parses successfully; package/skill versions are `3.0.0` |
 | Diff hygiene | `git diff --check` exited `0` (Git emitted only normal CRLF conversion warnings) |
-| GitHub push | `origin/main=1d997ca`; `v3.0.0^{}` resolves to `1d997ca` |
+| GitHub push | `origin/main=bf516aa`; `v3.0.0^{}` resolves to `1d997ca` |
 | Tag publish workflow | Run `51567570639`: tests/build passed; PyPI and npm publication failed on external publisher configuration |
 
 ## Implemented trust-engine surfaces
