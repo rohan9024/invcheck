@@ -1,0 +1,1 @@
+{"invoice_number":"INVOICEBENCH-VALID","invoice_date":"2026-01-01","currency":"EUR","line_items":[{"description":"Service","quantity":1,"unit_price":"100.00","line_total":"100.00"}],"subtotal":"100.00","tax_total":"19.00","grand_total":"119.00","expected":{"is_valid":true}}

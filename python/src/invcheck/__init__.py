@@ -44,7 +44,7 @@ from invcheck.tax import vat_rates, is_known_rate, RATES
 from invcheck.ids import validate_bic, validate_swiss_uid, validate_siren, validate_siret, validate_cnpj, validate_gst_pan, validate_japan_t_number
 from invcheck.hybrid import verify_hybrid_pdf
 
-__version__ = "2.1.0"
+__version__ = "3.0.0"
 
 from invcheck.export_xml import to_ubl_xml, to_cii_xml
 from invcheck.html_report import render_html
@@ -59,12 +59,13 @@ def verify(
     tolerance: Union[float, Decimal] = Decimal("0.02"),
     heal: bool = False,
     profile: str | None = None,
-    compliance: str = "generic",
+    compliance: str | None = None,
     rounding: str = "half_up",
     mode: str = "strict",
     known_vendors: Any = None,
     raw_source_text: str | None = None,
     ocr_tokens: Any = None,
+    pack: str | None = None,
 ) -> VerificationResult:
     """Verify any invoice dictionary, file, OCR JSON, or Factur-X/Peppol XML.
 
@@ -84,13 +85,14 @@ def verify(
         mode = "repair"
     if profile is not None:
         get_profile(profile)
-    if compliance not in {"generic", "en16931", "peppol", "xrechnung", "eu", "eu-de", "eu-fr", "eu-peppol", "in-gst"}:
-        raise ValueError(f"Unknown compliance profile: {compliance}")
+    compliance_name = compliance or pack or "generic"
+    if compliance_name not in {"generic", "en16931", "peppol", "xrechnung", "eu", "eu-de", "eu-fr", "eu-peppol", "in-gst"}:
+        raise ValueError(f"Unknown compliance profile: {compliance_name}")
     if rounding not in {"half_up", "half_even"}:
         raise ValueError(f"Unknown rounding mode: {rounding}")
     dec_tolerance = Decimal(str(tolerance)) if not isinstance(tolerance, Decimal) else tolerance
     invoice = normalize_invoice(payload)
-    invoice.compliance_profile = compliance
+    invoice.compliance_profile = compliance_name
 
     profile_issues: List[VerificationIssue] = []
     if profile is not None:
@@ -105,13 +107,22 @@ def verify(
     if mode == "repair":
         repair_patches = suggest_patches(invoice.raw_payload or invoice.to_dict(), tolerance=float(dec_tolerance), rounding=rounding)
         invoice, fixes_applied = solve_and_heal(invoice)
+        if invoice.grand_total != Decimal("0.0"):
+            invoice.provided_fields.add("grand_total")
 
     math_issues = verify_math_integrity(invoice, tolerance=dec_tolerance, rounding_mode=rounding.upper())
-    compliance_issues = verify_compliance(invoice)
+    # Generic verification is deliberately math-only. Regulatory metadata is
+    # enforced only when the caller explicitly selects a compliance pack.
+    compliance_issues = verify_compliance(invoice) if compliance_name != "generic" else []
     all_issues = profile_issues + math_issues + compliance_issues
-    if compliance != "generic":
+    if "grand_total" not in invoice.provided_fields and invoice.grand_total == Decimal("0.0"):
+        all_issues.append(VerificationIssue(
+            "INDETERMINATE-MISSING-TOTAL", "grand_total", Severity.CRITICAL,
+            "Cannot verify invoice: grand_total is missing. Need subtotal + tax + shipping - discount = total."
+        ))
+    if compliance_name != "generic":
         from invcheck.en16931 import validate_einvoice
-        pack_result = validate_einvoice(invoice, pack=compliance)
+        pack_result = validate_einvoice(invoice, pack=compliance_name)
         for finding in pack_result["findings"]:
             if finding["severity"] == "fatal":
                 all_issues.append(VerificationIssue(finding["rule_id"], finding["path"], Severity.CRITICAL, finding["message"], expected=str(finding.get("expected")) if finding.get("expected") is not None else None, actual=str(finding.get("actual")) if finding.get("actual") is not None else None))
@@ -136,6 +147,14 @@ def verify(
     criticals = sum(1 for i in all_issues if i.severity == Severity.CRITICAL)
     warnings = sum(1 for i in all_issues if i.severity == Severity.WARNING)
     risk_score = min(100, (criticals * 35) + (warnings * 10))
+    indeterminate = any(issue.rule_id == "INDETERMINATE-MISSING-TOTAL" for issue in all_issues)
+    verdict = "INDETERMINATE" if indeterminate else ("FAIL" if criticals else "PASS")
+    risk_verdict = "REVIEW_REQUIRED" if indeterminate else ("BLOCKED" if criticals else ("WARNING" if warnings else "PASS"))
+    invcheck_score = max(0, min(100, 100 - criticals * 25 - warnings * 5 - (35 if indeterminate else 0)))
+    money_at_risk: Dict[str, str] = {}
+    discrepancy_total = sum((abs(issue.difference) for issue in all_issues if issue.difference is not None), Decimal("0"))
+    if discrepancy_total or indeterminate:
+        money_at_risk[invoice.currency or "UNKNOWN"] = str(discrepancy_total or max(invoice.grand_total, Decimal("0")))
 
     status_gates = {
         "structure": "PASS" if invoice.invoice_number and invoice.line_items else "WARN",
@@ -154,9 +173,13 @@ def verify(
         fixes_applied=fixes_applied,
         status_gates=status_gates,
         mode=mode,
-        triage=("AUTO_APPROVE" if criticals == 0 and mode != "repair" else ("AUTO_REPAIRED_REVIEW" if criticals == 0 else "HUMAN_ESCALATE")),
+        triage=("AUTO_APPROVE" if verdict == "PASS" and mode != "repair" else ("AUTO_REPAIRED_REVIEW" if verdict == "PASS" else "HUMAN_ESCALATE")),
         provenance=dict(invoice.provenance or {}),
         normalized_invoice=invoice,
+        verdict=verdict,
+        risk_verdict=risk_verdict,
+        invcheck_score=invcheck_score,
+        money_at_risk=money_at_risk,
     )
     result.patches = repair_patches
     result.audit_receipt = make_audit_receipt(
@@ -171,6 +194,17 @@ def verify(
 
 # Backward-compatible name used by the 1.0 API.
 verify_invoice = verify
+
+from invcheck.evidence_graph import EvidenceNode, EvidenceGraph, build_evidence_graph, reconcile_extractors
+from invcheck.memory import SupplierMemory
+from invcheck.packs import list_packs, register_pack, check_pack_freshness, validate_compliance
+from invcheck.tx_graph import TransactionGraph, build_transaction_graph, verify_sepa_pain001
+from invcheck.policy import load_policy, check_policy
+from invcheck.verifier import InvoiceVerifier, PaymentBlocked, verify_authorization_token
+from invcheck.evaluate import evaluate_dataset, generate_regression_test, learn
+from invcheck.mock import generate_mock_invoices
+from invcheck.badge import to_badge_svg
+from invcheck.audit import create_audit_bundle, verify_audit_bundle
 
 
 __all__ = [
@@ -190,5 +224,5 @@ __all__ = [
     "render_ascii_table",
     "get_openai_tool_schema",
     "as_langchain_tool",
-    "suggest_patches", "apply_patches", "repair_invoice", "pydantic_validator", "validate_extraction", "to_llm_feedback", "get_profile", "PROFILES", "solve_tax_inclusive", "match_documents", "verify_qr_payload", "check_tax_id", "check_file", "checkFile", "HealingResult", "verify_with_healing", "verify_evidence_grounding", "parse_einvoice", "validate_einvoice", "to_ubl_payload", "to_cii_ready_dict", "run_official_validator", "verify_hybrid_pdf", "vat_rates", "is_known_rate", "RATES", "validate_bic", "validate_swiss_uid", "validate_siren", "validate_siret", "validate_cnpj", "validate_gst_pan", "validate_japan_t_number", "to_ubl_xml", "to_cii_xml", "render_html", "to_datev_extf", "reconcile_payouts", "corrupt_invoice", "generate_fuzz_suite", "analyze_invoice_batch", "dual_currency_check", "to_w3c_prov", "to_otel_attributes", "record_otel_span"
+    "suggest_patches", "apply_patches", "repair_invoice", "pydantic_validator", "validate_extraction", "to_llm_feedback", "get_profile", "PROFILES", "solve_tax_inclusive", "match_documents", "verify_qr_payload", "check_tax_id", "check_file", "checkFile", "HealingResult", "verify_with_healing", "verify_evidence_grounding", "parse_einvoice", "validate_einvoice", "to_ubl_payload", "to_cii_ready_dict", "run_official_validator", "verify_hybrid_pdf", "vat_rates", "is_known_rate", "RATES", "validate_bic", "validate_swiss_uid", "validate_siren", "validate_siret", "validate_cnpj", "validate_gst_pan", "validate_japan_t_number", "to_ubl_xml", "to_cii_xml", "render_html", "to_datev_extf", "reconcile_payouts", "corrupt_invoice", "generate_fuzz_suite", "analyze_invoice_batch", "dual_currency_check", "to_w3c_prov", "to_otel_attributes", "record_otel_span", "EvidenceNode", "EvidenceGraph", "build_evidence_graph", "reconcile_extractors", "SupplierMemory", "list_packs", "register_pack", "check_pack_freshness", "validate_compliance", "TransactionGraph", "build_transaction_graph", "verify_sepa_pain001", "load_policy", "check_policy", "InvoiceVerifier", "PaymentBlocked", "verify_authorization_token", "evaluate_dataset", "generate_regression_test", "learn", "generate_mock_invoices", "to_badge_svg", "create_audit_bundle", "verify_audit_bundle"
 ]

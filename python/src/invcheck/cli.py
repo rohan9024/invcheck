@@ -145,7 +145,7 @@ def _convert_command(args: argparse.Namespace) -> int:
 
 def _view_command(args: argparse.Namespace) -> int:
     from invcheck.html_report import render_html
-    report = check_file(Path(args.path)); output = render_html(report, title=args.title)
+    report = check_file(Path(args.path)); output = render_html(report, title=args.title, privacy_mode=args.privacy_mode, redact=args.redact)
     destination = Path(args.out) if args.out else Path(args.path).with_suffix(".html")
     destination.write_text(output, encoding="utf-8")
     if args.open: webbrowser.open(destination.resolve().as_uri())
@@ -161,6 +161,98 @@ def _fuzz_command(args: argparse.Namespace) -> int:
     print(_json({"count": len(cases), "out_dir": str(output_dir)})); return 0
 
 
+def _score_command(args: argparse.Namespace) -> int:
+    from invcheck.badge import to_badge_svg
+
+    target = Path(args.path)
+    if target.suffix.lower() == ".jsonl":
+        reports = [verify(json.loads(line)) for line in target.read_text(encoding="utf-8").splitlines() if line.strip()]
+    else:
+        reports = [check_file(path, pack=args.pack) for path in _files(args.path)]
+    scores = [report.invcheck_score for report in reports]
+    money: dict[str, str] = {}
+    for report in reports:
+        for currency, amount in report.money_at_risk.items():
+            money[currency] = str(float(money.get(currency, "0")) + float(amount))
+    summary = {"cases": len(reports), "average_invcheck_score": sum(scores) / max(1, len(scores)), "money_at_risk": money, "worst_fields": [issue.field for report in reports for issue in report.issues][:10], "verdicts": {verdict: sum(1 for report in reports if report.verdict == verdict) for verdict in ("PASS", "FAIL", "INDETERMINATE")}}
+    if args.format == "svg":
+        print(to_badge_svg(reports[0] if reports else {"verdict": "INDETERMINATE"})); return 0
+    if args.format == "sarif":
+        print(_json(_sarif(reports))); return 0
+    if args.format == "junit":
+        failures = sum(1 for report in reports if report.verdict != "PASS")
+        cases = []
+        for index, report in enumerate(reports):
+            body = "" if report.verdict == "PASS" else f'<failure message="{xml_escape(report.to_llm_feedback())}" />'
+            cases.append(f'<testcase classname="invcheck" name="document-{index}">{body}</testcase>')
+        print(f'<testsuite name="invcheck-score" tests="{len(reports)}" failures="{failures}">{"".join(cases)}</testsuite>')
+        return 0 if failures == 0 else 1
+    if args.format in {"markdown", "md"}:
+        print("# invcheck score\n\n" + "\n".join(f"- **{key}:** `{value}`" for key, value in summary.items())); return 0
+    print(_json(summary) if args.format == "json" else " | ".join(f"{key}={value}" for key, value in summary.items()))
+    return 0 if all(report.verdict == "PASS" for report in reports) else 1
+
+
+def _mock_command(args: argparse.Namespace) -> int:
+    from invcheck.mock import generate_mock_invoices
+
+    output = Path(args.out)
+    output.mkdir(parents=True, exist_ok=True)
+    for invoice in generate_mock_invoices(country=args.country, count=args.count, corrupt_ratio=args.corrupt_ratio, seed=args.seed):
+        destination = output / f"{invoice['invoice_number']}.json"
+        destination.write_text(_json(invoice), encoding="utf-8")
+    print(_json({"count": args.count, "out": str(output)})); return 0
+
+
+def _eval_command(args: argparse.Namespace) -> int:
+    from invcheck.evaluate import evaluate_dataset
+
+    print(_json(evaluate_dataset(args.dataset, baseline=args.baseline, candidate=args.candidate))); return 0
+
+
+def _learn_command(args: argparse.Namespace) -> int:
+    from invcheck.evaluate import generate_regression_test
+
+    original = json.loads(Path(args.original).read_text(encoding="utf-8"))
+    corrected = json.loads(Path(args.corrected).read_text(encoding="utf-8"))
+    print(generate_regression_test(original, corrected, output=args.out)); return 0
+
+
+def _policy_command(args: argparse.Namespace) -> int:
+    from invcheck.policy import check_policy
+
+    invoice = json.loads(Path(args.invoice).read_text(encoding="utf-8"))
+    print(_json(check_policy(invoice, args.policy, dry_run=args.dry_run)))
+    return 1 if not check_policy(invoice, args.policy, dry_run=args.dry_run)["passed"] and not args.dry_run else 0
+
+
+def _audit_command(args: argparse.Namespace) -> int:
+    from invcheck.audit import create_audit_bundle, verify_audit_bundle
+
+    if args.audit_action == "export":
+        source = json.loads(Path(args.input).read_text(encoding="utf-8"))
+        print(_json(create_audit_bundle(source, args.out, privacy_mode=args.privacy_mode)))
+    else:
+        print(_json(verify_audit_bundle(args.input)))
+    return 0
+
+
+def _diff_command(args: argparse.Namespace) -> int:
+    left = normalize_invoice(json.loads(Path(args.left).read_text(encoding="utf-8"))).to_dict()
+    right = normalize_invoice(json.loads(Path(args.right).read_text(encoding="utf-8"))).to_dict()
+    fields = sorted(set(left) | set(right))
+    print(_json({"changes": [{"field": field, "left": left.get(field), "right": right.get(field)} for field in fields if left.get(field) != right.get(field)]}))
+    return 0
+
+
+def _badge_command(args: argparse.Namespace) -> int:
+    from invcheck.badge import to_badge_svg
+
+    report = json.loads(Path(args.input).read_text(encoding="utf-8"))
+    Path(args.out).write_text(to_badge_svg(report, privacy_mode=args.privacy_mode), encoding="utf-8")
+    print(args.out); return 0
+
+
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="invcheck", description="Deterministic financial integrity and e-invoice pre-flight verifier")
     sub = parser.add_subparsers(dest="command")
@@ -171,7 +263,14 @@ def _parser() -> argparse.ArgumentParser:
     match_parser = sub.add_parser("match", help="match invoice, PO and optional GRN"); match_parser.add_argument("invoice"); match_parser.add_argument("purchase_order"); match_parser.add_argument("goods_receipt", nargs="?")
     hybrid_parser = sub.add_parser("hybrid", help="audit embedded e-invoice XML against visual JSON"); hybrid_parser.add_argument("pdf"); hybrid_parser.add_argument("visual", nargs="?")
     bench_parser = sub.add_parser("bench", help="measure the built-in fixture corpus"); bench_parser.add_argument("path", nargs="?"); bench_parser.add_argument("--format", choices=["json", "md"], default="json")
-    eval_parser = sub.add_parser("eval", help="alias for bench"); eval_parser.add_argument("path", nargs="?"); eval_parser.add_argument("--format", choices=["json", "md"], default="json")
+    eval_parser = sub.add_parser("eval", help="evaluate an extraction dataset"); eval_parser.add_argument("eval_action", choices=["run", "compare"], nargs="?", default="run"); eval_parser.add_argument("dataset"); eval_parser.add_argument("--baseline"); eval_parser.add_argument("--candidate")
+    score = sub.add_parser("score", help="summarize scores and money at risk"); score.add_argument("path"); score.add_argument("--pack"); score.add_argument("--format", choices=["table", "json", "markdown", "md", "sarif", "junit", "svg"], default="table")
+    mock = sub.add_parser("mock", help="generate GDPR-safe deterministic invoices"); mock.add_argument("--country", default="DE"); mock.add_argument("--count", type=int, default=1); mock.add_argument("--corrupt-ratio", type=float, default=0.0); mock.add_argument("--seed", type=int, default=42); mock.add_argument("--out", default="mock_invoices")
+    learn_parser = sub.add_parser("learn", help="turn a correction into a regression test"); learn_parser.add_argument("original"); learn_parser.add_argument("corrected"); learn_parser.add_argument("-o", "--out", required=True)
+    policy_parser = sub.add_parser("policy", help="evaluate a policy-as-code file"); policy_parser.add_argument("policy_action", choices=["check"]); policy_parser.add_argument("invoice"); policy_parser.add_argument("--policy", required=True); policy_parser.add_argument("--dry-run", action="store_true")
+    audit_parser = sub.add_parser("audit", help="create or verify portable audit bundles"); audit_parser.add_argument("audit_action", choices=["export", "verify"]); audit_parser.add_argument("input"); audit_parser.add_argument("--out", default="invoice-audit-bundle"); audit_parser.add_argument("--privacy-mode", action="store_true")
+    badge_parser = sub.add_parser("badge", help="write a cryptographic SVG badge"); badge_parser.add_argument("input"); badge_parser.add_argument("--out", default="invcheck-badge.svg"); badge_parser.add_argument("--privacy-mode", action="store_true")
+    diff_parser = sub.add_parser("diff", help="compare two normalized invoices"); diff_parser.add_argument("left"); diff_parser.add_argument("right")
     sub.add_parser("mcp", help="start the stdio MCP server")
     skill_parser = sub.add_parser("skill", help="show or install the bundled Agent Skill")
     skill_actions = skill_parser.add_subparsers(dest="skill_action", required=True)
@@ -182,7 +281,7 @@ def _parser() -> argparse.ArgumentParser:
     convert = sub.add_parser("convert", help="convert JSON/XML into UBL or CII")
     convert.add_argument("input"); convert.add_argument("--to", choices=["ubl", "cii", "json"], required=True); convert.add_argument("--profile", choices=["en16931", "xrechnung", "peppol", "factur-x"], default="en16931"); convert.add_argument("-o", "--out"); convert.add_argument("--no-validate", action="store_true")
     view = sub.add_parser("view", help="write an XSS-safe HTML report")
-    view.add_argument("path"); view.add_argument("-o", "--out"); view.add_argument("--title"); view.add_argument("--open", action="store_true")
+    view.add_argument("path"); view.add_argument("-o", "--out"); view.add_argument("--title"); view.add_argument("--open", action="store_true"); view.add_argument("--privacy-mode", action="store_true"); view.add_argument("--redact", action="store_true")
     fuzz = sub.add_parser("fuzz", help="generate deterministic corrupted invoices")
     fuzz.add_argument("path"); fuzz.add_argument("--count", type=int, default=25); fuzz.add_argument("--seed", type=int, default=42); fuzz.add_argument("--out-dir", default="fuzz_out")
     serve = sub.add_parser("serve", help="start the zero-dependency HTTP API")
@@ -199,8 +298,16 @@ def main() -> None:
         serve_stdio(); return
     if args.command in {"verify", "scan"}:
         raise SystemExit(_verify_command(args))
-    if args.command in {"bench", "eval"}:
+    if args.command == "bench":
         raise SystemExit(_bench_command(args))
+    if args.command == "eval": raise SystemExit(_eval_command(args))
+    if args.command == "score": raise SystemExit(_score_command(args))
+    if args.command == "mock": raise SystemExit(_mock_command(args))
+    if args.command == "learn": raise SystemExit(_learn_command(args))
+    if args.command == "policy": raise SystemExit(_policy_command(args))
+    if args.command == "audit": raise SystemExit(_audit_command(args))
+    if args.command == "badge": raise SystemExit(_badge_command(args))
+    if args.command == "diff": raise SystemExit(_diff_command(args))
     if args.command == "skill": raise SystemExit(_skill_command(args))
     if args.command == "convert": raise SystemExit(_convert_command(args))
     if args.command == "view": raise SystemExit(_view_command(args))

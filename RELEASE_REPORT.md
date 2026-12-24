@@ -1,44 +1,69 @@
-# invcheck 2.1.0 release verification
+# invcheck v3.0.0 release verification
 
-Status: v2.1 implementation and local artifact verification complete; publishing, tagging, and pushing were not performed.
+## Release state
+
+The v3.0.0 source tree and release artifacts are prepared locally. No registry
+publish or GitHub push is claimed by this report; publishing still requires the
+owner's authenticated command or the tag-triggered trusted-publishing workflow.
 
 ## Observed verification
 
-| Check | Observed result |
+| Gate | Exact observed result |
 |---|---|
-| Python tests | `23 passed` |
-| Python mypy | `Success: no issues found in 53 source files` |
-| Pytest11 discovery | Installed wheel `pytest --trace-config` registered `invcheck.pytest_plugin`; both CLI options were present |
-| Python wheel/sdist | `Successfully built invcheck-2.1.0.tar.gz` and `invcheck-2.1.0-py3-none-any.whl`; bundled skill resources and pytest entry point present |
-| External Python wheel | Fresh venv contained only `invcheck==2.1.0` and bootstrap `pip`; `doctor`, benchmark `500/0`, convert, view, fuzz, skill installation, and import/`py.typed` checks passed |
-| External Python server | `/health` and `/v1/verify` returned `200`; `X-InvCheck-Receipt` was present |
-| TypeScript tests | `17 passed, 0 failed`; shared parity corpus asserted exactly `500` cases |
-| External npm tarball | `invcheck-2.1.0.tgz`; all advertised ESM/CJS subpaths loaded; `doctor`, benchmark `500/0`, convert, view, and fuzz passed |
-| n8n bundle/runtime | esbuild bundle passed `node --check`; `verify`, `suggest`, `apply`, `match`, and `qr` execute smoke calls passed |
-| Browser playground | static build completed, including HTML export button |
-| Documentation | root and Python README byte-identical; package/server/docs version `2.1.0` |
-| Ruff | Installed and executed; reports 281 legacy style findings in the existing codebase, so it is not claimed green |
-| Git diff | `git diff --check` passed; only line-ending normalization warnings were emitted |
+| Python regression suite | `34 passed` |
+| TypeScript build and test suite | `npm test`: `23 passed`; `npm run build`: exit `0` |
+| Python static typing | `mypy src/invcheck`: `Success: no issues found in 62 source files` |
+| Zero-network core | `test_v30_default_verify_and_cli_make_no_network_calls`: passed; `34 passed` total |
+| Shared parity corpus | TypeScript: `500 cases`, all matching |
+| Python built-in InvoiceBench | `500 cases`, `correct=500`, `accuracy=1.0`, zero false positives/negatives |
+| Fresh wheel build | `Successfully built invcheck-3.0.0.tar.gz and invcheck-3.0.0-py3-none-any.whl` |
+| Fresh npm tarball | `invcheck-3.0.0.tgz`, package size `79.0 kB`, shasum `41d6fef1f44f13d6aa6eeb0519ac791227eea8fb`, `0` runtime dependencies |
+| Fresh wheel install | `pip list`: only `invcheck 3.0.0`, `pip`, and `setuptools` |
+| Installed CLI | `doctor` reported `version: 3.0.0`, zero-dependency core, bundled skill, and bundled benchmark |
+| Installed CLI score | `cases=1`, `average_invcheck_score=100.0`, `PASS=1` |
+| Installed CLI audit | `audit verify`: `status=VALID`, `valid=true` |
+| Installed HTTP API | `/health` returned `200`, `version=3.0.0`; oversized request returned `413`; server shut down cleanly |
+| Fresh npm install | ESM smoke `PASS`; CJS smoke `PASS`; installed CLI verification exited `0` |
+| Playground | `node build.mjs`: `invcheck playground static build complete` |
+| README parity | Root/Python SHA-256: `0EF9C860AAA05FDEB8D15F2CB073623932E5669C3C7DEE397DE9CCF83A309181` for both |
+| Metadata | `server.json` parses successfully; package/skill versions are `3.0.0` |
+| Diff hygiene | `git diff --check` exited `0` (Git emitted only normal CRLF conversion warnings) |
 
-The 500-case benchmark is a deterministic synthetic measurement and is not a real-world extractor accuracy claim.
+## Implemented trust-engine surfaces
 
-## Implemented v2.1 surfaces
+- Four v2.1 regressions fixed in Python and TypeScript: aliases, wrapper
+  unwrapping/provenance, opt-in compliance, and honest three-way verdict parity.
+- Evidence graph and extractor reconciliation, local SQLite supplier memory,
+  version-pinned compliance packs, SEPA `pain.001` checks, policy-as-code,
+  HMAC-bound payment authorization, offline evaluation/learning helpers,
+  deterministic mock/fuzz helpers, privacy-aware HTML, badges, and portable
+  audit bundles.
+- Python CLI now includes `score`, `mock`, `eval`, `learn`, `policy`, `audit`,
+  `badge`, and `diff`; the GitHub Action emits Markdown summary, SARIF, JUnit,
+  and a score output.
+- The static playground includes the local corruption challenge, live
+  PASS/FAIL/INDETERMINATE verdicts, privacy redaction, badge preview, report
+  export, and Python/TypeScript snippets.
 
-- Native `pytest11` plugin with assertion fixtures and an accuracy gate.
-- Bundled Agent Skill plus `invcheck skill show/install` for Claude, Cursor, Codex/Agents, Copilot, or all targets.
-- Deterministic UBL 2.1 and CII XML generators with validation, credit-note support, escaping, tax subtotals, and CLI conversion.
-- XSS-safe standalone HTML reports with tax buckets, repair diffs, audit receipts, and hybrid mismatch tables.
-- Dependency-free dataframe batch verification and lazy DuckDB UDF registration.
-- Stdlib `ThreadingHTTPServer`, OpenAPI/docs endpoints, RFC 9457-style errors, receipts, FastAPI lazy gate, and non-root Dockerfile.
-- DATEV EXTF export, formula-injection protection, and payout reconciliation.
-- Deterministic invoice chaos/fuzz suite with CLI output.
-- AP forensic heuristics for split invoices, disguised collisions, round numbers, Benford sample sizing, and dual currency.
-- W3C PROV/OpenTelemetry-compatible telemetry, pre-commit hooks, and `doctor` diagnostics.
+## Known release note
 
-## Compliance boundary
+The repository-wide Ruff command still reports the pre-existing legacy style
+backlog (`307` findings across old modules/tests). New trust-engine modules pass
+`mypy`, and all functional/security regression suites pass. Ruff findings were
+not auto-reformatted because that would create a broad unrelated rewrite.
 
-EN 16931/XRechnung/Peppol remains deterministic local pre-flight validation. Official KoSIT/CEN Schematron certification and live registry checks remain explicit external steps.
+## Owner deploy commands
 
-## Remaining external steps
+From a clean, committed `v3.0.0` tree:
 
-Human review, commit, tag, registry publication, official validator certification, and real-world corpus expansion remain outside this execution.
+```bash
+git push origin main
+git tag -a v3.0.0 -m "Release invcheck 3.0.0"
+git push origin v3.0.0
+```
+
+The tag starts `.github/workflows/release.yml`, which publishes the Python
+wheel through PyPI Trusted Publishing and publishes npm with provenance. For a
+manual local release, run `bash scripts/publish_release.sh 3.0.0`, then follow
+its printed `twine upload` and `npm publish --provenance --access public`
+commands.

@@ -1,7 +1,7 @@
 {
   "name": "invcheck",
   "mcpName": "io.github.rohan9024/invcheck",
-  "version": "2.1.0",
+  "version": "3.0.0",
   "description": "Deterministic Arithmetic, Tax & E-Invoice JSON Verifier and Auto-Repair Engine for Docling, MarkItDown, and VLM Extractors",
   "main": "./dist/index.js",
   "module": "./dist/index.mjs",

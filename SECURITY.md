@@ -2,7 +2,7 @@
 
 `invcheck` is a local verification library. It does not upload invoice contents. Do not log raw invoice payloads in applications.
 
-Security controls in 1.3.0:
+Security controls in 3.0.0:
 
 - Python XML rejects `DOCTYPE` and `ENTITY` declarations.
 - TypeScript XML pre-flight rejects `DOCTYPE` and `ENTITY` declarations.

@@ -39,6 +39,7 @@ export interface NormalizedInvoice {
   invoiceId?: string;
   invoiceDate?: string;
   supplierName?: string;
+  customerName?: string;
   currency?: string;
   subtotal?: DecimalInput;
   taxTotal?: DecimalInput;
@@ -60,6 +61,7 @@ export interface NormalizedInvoice {
   };
   raw: Record<string, unknown>;
   provenance?: Record<string, unknown>;
+  providedFields?: string[];
 }
 
 export type ErrorSeverity = 'ERROR' | 'WARNING';
@@ -94,6 +96,10 @@ export interface VerificationReport {
   auditReceipt?: Record<string, unknown>;
   normalizedInvoice?: NormalizedInvoice;
   patches?: unknown[];
+  verdict?: 'PASS' | 'FAIL' | 'INDETERMINATE';
+  riskVerdict?: 'PASS' | 'WARNING' | 'REVIEW_REQUIRED' | 'BLOCKED';
+  invcheckScore?: number;
+  moneyAtRisk?: Record<string, string>;
 }
 
 export interface FieldChange {

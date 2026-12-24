@@ -3,6 +3,10 @@ name: invcheck
 description: Deterministic invoice integrity and e-invoice pre-flight guidance for AI-extracted invoices, PDF extraction, XRechnung, ZUGFeRD, Factur-X, GST, IBAN/VAT checks, and 2-way or 3-way PO matching. Use invcheck when an agent must verify financial arithmetic, ground extracted values in evidence, render or convert UBL/CII, investigate AP fraud signals, or build a safe repair workflow.
 license: MIT
 compatibility: Python 3.10+ or Node.js 20+
+metadata:
+  version: 3.0.0
+allowed-tools:
+  - invcheck
 ---
 
 # invcheck

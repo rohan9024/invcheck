@@ -25,6 +25,8 @@ Usage:
   npx invcheck skill install --target auto|all
   npx invcheck fuzz <file.json> --count 25
   npx invcheck doctor
+  npx invcheck score <path> --format json|markdown|sarif|junit|svg
+  npx invcheck diff <left.json> <right.json>
 
 Options:
   --profile <n>    invoice|receipt|purchase_order|credit_note|expense_report|goods_receipt
@@ -46,6 +48,8 @@ function run(): void {
   if (args[0] === 'mcp') { if (args.includes('--help')) { printHelp(); return; } void serveMcp(); return; }
   if (args[0] === 'bench' || args[0] === 'eval') { runBench(args[1] && !args[1].startsWith('--') ? args[1] : undefined); return; }
   if (args[0] === 'doctor') { console.log(JSON.stringify(doctor(), null, 2)); return; }
+  if (args[0] === 'score') { runScore(args.slice(1)); return; }
+  if (args[0] === 'diff') { runDiff(args.slice(1)); return; }
   if (args[0] === 'skill') { runSkill(args.slice(1)); return; }
   if (args[0] === 'convert') { runConvert(args.slice(1)); return; }
   if (args[0] === 'view') { runView(args.slice(1)); return; }
@@ -215,9 +219,40 @@ function runConvert(args: string[]): void {
   const invoice = inputInvoice(input); const output = target === 'ubl' ? toUblXml(invoice, profile as 'en16931' | 'xrechnung' | 'peppol') : target === 'cii' ? toCiiXml(invoice, (profile === 'peppol' ? 'en16931' : profile) as 'en16931' | 'xrechnung' | 'factur-x') : JSON.stringify(checkFile(path.resolve(input)).normalizedInvoice, null, 2); const out = valueAfter(args, '--out'); if (out) fs.writeFileSync(path.resolve(out), output); else console.log(output);
 }
 
-function runView(args: string[]): void { const input = args[0]; if (!input) failUsage('view requires a file'); const output = renderHtmlReport(checkFile(path.resolve(input)), { title: valueAfter(args, '--title') }); const out = valueAfter(args, '--out') ?? input.replace(/\.[^.]+$/, '.html'); fs.writeFileSync(path.resolve(out), output); console.log(out); }
+function runView(args: string[]): void { const input = args[0]; if (!input) failUsage('view requires a file'); const output = renderHtmlReport(checkFile(path.resolve(input)), { title: valueAfter(args, '--title'), privacyMode: args.includes('--privacy-mode'), redact: args.includes('--redact') }); const out = valueAfter(args, '--out') ?? input.replace(/\.[^.]+$/, '.html'); fs.writeFileSync(path.resolve(out), output); console.log(out); }
 
 function runFuzz(args: string[]): void { const input = args[0]; if (!input) failUsage('fuzz requires a clean JSON invoice'); const count = Number(valueAfter(args, '--count') ?? 25); const seed = Number(valueAfter(args, '--seed') ?? 42); const outputDir = path.resolve(valueAfter(args, '--out-dir') ?? 'fuzz_out'); fs.mkdirSync(outputDir, { recursive: true }); const suite = generateFuzzSuite(inputInvoice(input), count, seed); suite.forEach(item => fs.writeFileSync(path.join(outputDir, `case_${String(item.case).padStart(4, '0')}.json`), JSON.stringify(item, null, 2))); console.log(JSON.stringify({ count: suite.length, out_dir: outputDir }, null, 2)); }
+
+function scoreInputs(input: string): Record<string, unknown>[] {
+  const resolved = path.resolve(input);
+  if (fs.statSync(resolved).isDirectory()) return fs.readdirSync(resolved).filter(file => file.endsWith('.json')).map(file => JSON.parse(fs.readFileSync(path.join(resolved, file), 'utf8')) as Record<string, unknown>);
+  if (resolved.toLowerCase().endsWith('.jsonl')) return fs.readFileSync(resolved, 'utf8').split(/\r?\n/).filter(Boolean).map(line => JSON.parse(line) as Record<string, unknown>);
+  return [JSON.parse(fs.readFileSync(resolved, 'utf8')) as Record<string, unknown>];
+}
+
+function runScore(args: string[]): void {
+  const input = args[0]; if (!input) failUsage('score requires a file, JSONL, or directory');
+  const format = valueAfter(args, '--format') ?? 'table';
+  const reports = scoreInputs(input).map(invoice => verifyNormalizedInvoice(normalizeInvoice(invoice), { pack: valueAfter(args, '--pack') }));
+  const moneyAtRisk: Record<string, number> = {};
+  reports.forEach(report => Object.entries(report.moneyAtRisk ?? {}).forEach(([currency, amount]) => { moneyAtRisk[currency] = (moneyAtRisk[currency] ?? 0) + Number(amount); }));
+  const summary = { cases: reports.length, average_invcheck_score: reports.reduce((sum, report) => sum + (report.invcheckScore ?? report.score), 0) / Math.max(1, reports.length), money_at_risk: moneyAtRisk, worst_fields: reports.flatMap(report => [...report.errors, ...report.warnings].map(issue => issue.field)).slice(0, 10), verdicts: Object.fromEntries(['PASS', 'FAIL', 'INDETERMINATE'].map(verdict => [verdict, reports.filter(report => report.verdict === verdict).length])) };
+  if (format === 'json') console.log(JSON.stringify(summary, null, 2));
+  else if (format === 'markdown' || format === 'md') console.log(`# invcheck score\n\n${Object.entries(summary).map(([key, value]) => `- **${key}:** \`${JSON.stringify(value)}\``).join('\n')}`);
+  else if (format === 'svg') console.log(`<svg xmlns="http://www.w3.org/2000/svg" width="260" height="32" role="img"><rect width="260" height="32" rx="6" fill="#16a34a"/><text x="12" y="21" fill="white">invcheck score ${summary.average_invcheck_score.toFixed(1)}</text></svg>`);
+  else if (format === 'sarif') console.log(JSON.stringify({ version: '2.1.0', runs: [{ tool: { driver: { name: 'invcheck' } }, results: reports.flatMap(report => report.errors.map(error => ({ ruleId: error.code, level: 'error', message: { text: error.message } }))) }] }, null, 2));
+  else if (format === 'junit') { const failures = reports.filter(report => report.verdict !== 'PASS').length; console.log(`<testsuite name="invcheck-score" tests="${reports.length}" failures="${failures}">${reports.map((report, index) => `<testcase classname="invcheck" name="document-${index}">${report.verdict === 'PASS' ? '' : `<failure message="${escapeXml(report.errors.map(error => error.message).join('; '))}" />`}</testcase>`).join('')}</testsuite>`); }
+  else console.log(Object.entries(summary).map(([key, value]) => `${key}=${JSON.stringify(value)}`).join(' | '));
+  process.exitCode = reports.every(report => report.verdict === 'PASS') ? 0 : 1;
+}
+
+function runDiff(args: string[]): void {
+  if (!args[0] || !args[1]) failUsage('diff requires two JSON invoice files');
+  const left = normalizeInvoice(JSON.parse(fs.readFileSync(path.resolve(args[0]), 'utf8')) as Record<string, unknown>);
+  const right = normalizeInvoice(JSON.parse(fs.readFileSync(path.resolve(args[1]), 'utf8')) as Record<string, unknown>);
+  const changes = Object.keys({ ...left, ...right }).filter(key => JSON.stringify((left as unknown as Record<string, unknown>)[key]) !== JSON.stringify((right as unknown as Record<string, unknown>)[key])).map(field => ({ field, left: (left as unknown as Record<string, unknown>)[field], right: (right as unknown as Record<string, unknown>)[field] }));
+  console.log(JSON.stringify({ changes }, null, 2));
+}
 
 function escapeXml(value: string): string { return value.replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;' }[char] ?? char)); }
 function csvCell(value: unknown): string { const text = String(value ?? ''); return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text; }

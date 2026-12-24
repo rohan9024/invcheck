@@ -63,6 +63,9 @@ class CanonicalInvoice:
     compliance_profile: str = "generic"
     provenance: Dict[str, Any] = field(default_factory=dict)
     raw_payload: Optional[Dict[str, Any]] = None
+    # Tracks whether a value was actually supplied by the extractor.  Zero is
+    # a valid amount, so truthiness cannot be used to distinguish missing data.
+    provided_fields: set[str] = field(default_factory=set)
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -86,6 +89,7 @@ class CanonicalInvoice:
             ,"withholding_tax": float(self.withholding_tax), "retention_amount": float(self.retention_amount), "tax_inclusive": self.tax_inclusive,
             "provenance": self.provenance,
             "field_evidence": self.field_evidence,
+            "provided_fields": sorted(self.provided_fields),
         }
 
 
@@ -128,6 +132,10 @@ class VerificationResult:
     provenance: Dict[str, Any] = field(default_factory=dict)
     audit_receipt: Dict[str, Any] = field(default_factory=dict)
     normalized_invoice: Optional[CanonicalInvoice] = None
+    verdict: str = "FAIL"
+    risk_verdict: str = "BLOCKED"
+    invcheck_score: int = 0
+    money_at_risk: Dict[str, str] = field(default_factory=dict)
 
     @property
     def summary(self) -> str:
@@ -156,6 +164,10 @@ class VerificationResult:
             "provenance": self.provenance,
             "audit_receipt": self.audit_receipt,
             "normalized_invoice": self.normalized_invoice.to_dict() if self.normalized_invoice else None,
+            "verdict": self.verdict,
+            "risk_verdict": self.risk_verdict,
+            "invcheck_score": self.invcheck_score,
+            "money_at_risk": self.money_at_risk,
         }
 
     @property
@@ -189,6 +201,16 @@ class VerificationResult:
 
     def to_llm_feedback(self) -> str:
         return self.to_reflection_prompt()
+
+    def to_vendor_email(self, language: str = "en") -> str:
+        """Draft a polite rejection/request-for-correction email; never sends it."""
+        if language not in {"en", "de"}:
+            raise ValueError("language must be 'en' or 'de'")
+        invoice_id = self.normalized_invoice.invoice_number if self.normalized_invoice else "unknown"
+        details = "\n".join(f"- {issue.field}: {issue.message}" for issue in self.issues) or "- No discrepancy details supplied."
+        if language == "de":
+            return f"Betreff: Bitte um Korrektur der Rechnung {invoice_id}\n\nGuten Tag,\n\nbitte prüfen Sie die folgende Rechnung. Unsere Prüfung konnte sie nicht freigeben:\n{details}\n\nBitte senden Sie eine korrigierte Rechnung oder eine Erläuterung.\n\nFreundliche Grüße"
+        return f"Subject: Correction requested for invoice {invoice_id}\n\nHello,\n\nPlease review the invoice below. Our deterministic verification could not approve it:\n{details}\n\nPlease send a corrected invoice or an explanation.\n\nKind regards"
 
 
 # Public v2 spelling.  It intentionally aliases the stable result object so

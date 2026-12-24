@@ -1,5 +1,7 @@
 <!-- mcp-name: io.github.rohan9024/invcheck -->
-# invcheck 2.1.0
+# invcheck 3.0.0 — The Financial Trust Engine for AI
+
+> AI extracts. `invcheck` verifies. Humans approve. Systems execute.
 
 ## The pytest & deterministic financial-integrity gate for AI-extracted invoices
 
@@ -184,6 +186,34 @@ const report = verifyInvoice(invoiceJson, { mode: "strict" });
 ```
 
 Published subpaths include `ids`, `tax`, `en16931`, `adapters`, `zod`, `ai`, `match`, `cli`, `mcp`, `accounting`, `forensics`, `telemetry`, and `html`, with ESM, CommonJS, and declaration exports. TypeScript also supports `npx invcheck convert`, `view`, `skill`, `fuzz`, `doctor`, and `bench`.
+
+## 30-second trust-engine quickstart
+
+```bash
+pip install invcheck
+invcheck verify invoice.json
+invcheck score invoice.json --format markdown
+```
+
+```python
+from invcheck import InvoiceVerifier, verify
+
+invoice = {"subtotal": 300, "tax": 57, "total": 357}
+report = verify(invoice)
+assert report.verdict == "PASS"
+decision = InvoiceVerifier(secret_key="local-demo-secret").authorize(invoice)
+```
+
+The core has no runtime dependencies. Use `uvx invcheck`, Poetry, or `pip` as preferred by your environment. Optional provider integrations remain lazy extras.
+
+| Question | invcheck v3.0 answer |
+|---|---|
+| Does arithmetic reconcile? | Exact Decimal/PreciseDecimal equations with source fields |
+| Is evidence grounded? | Evidence graph separates math validity from source support |
+| Can an agent pay? | Only after a fail-closed HMAC authorization gate |
+| Does data leave the machine? | No network call in default core verification |
+
+> **Break invcheck:** change one digit in `subtotal`, `tax`, `total`, or an IBAN and inspect the explicit `FAIL`, `INDETERMINATE`, risk verdict, equation, and money-at-risk output.
 
 ## Safety and release boundary
 

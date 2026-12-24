@@ -41,7 +41,7 @@ def test_data_accounting_fuzz_forensics_and_telemetry():
     forensic = invcheck.analyze_invoice_batch([INVOICE, {**INVOICE, "invoice_number": "V21/1", "grand_total": "4900", "invoice_date": "2026-01-02"}])
     assert forensic["invoice_number_collisions"] and forensic["benford"]["status"] == "insufficient_sample"
     report = invcheck.verify(INVOICE)
-    assert to_otel_attributes(report)["invcheck.version"] == "2.1.0"
+    assert to_otel_attributes(report)["invcheck.version"] == "3.0.0"
     assert "entity" in to_w3c_prov(report)
 
 

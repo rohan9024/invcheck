@@ -198,6 +198,10 @@ def check_file(
     result.critical_errors = sum(1 for issue in result.issues if issue.severity == Severity.CRITICAL)
     result.warnings = sum(1 for issue in result.issues if issue.severity == Severity.WARNING)
     result.is_valid = result.critical_errors == 0
+    indeterminate = any(issue.rule_id == "INDETERMINATE-MISSING-TOTAL" for issue in result.issues)
+    result.verdict = "INDETERMINATE" if indeterminate else ("FAIL" if result.critical_errors else "PASS")
+    result.risk_verdict = "REVIEW_REQUIRED" if indeterminate else ("BLOCKED" if result.critical_errors else ("WARNING" if result.warnings else "PASS"))
+    result.invcheck_score = max(0, min(100, 100 - result.critical_errors * 25 - result.warnings * 5 - (35 if indeterminate else 0)))
     result.provenance = dict(getattr(invoice, "provenance", {}) or {})
     result.triage = "AUTO_APPROVE" if result.is_valid and mode != "repair" else ("AUTO_REPAIRED_REVIEW" if result.is_valid else "HUMAN_ESCALATE")
     return result

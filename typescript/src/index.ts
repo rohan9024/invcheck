@@ -33,6 +33,8 @@ export * from './forensics.js';
 export * from './telemetry.js';
 export * from './skill.js';
 export * from './doctor.js';
+export * from './evidenceGraph.js';
+export * from './verifier.js';
 
 /**
  * Primary One-Liner Verifier API.

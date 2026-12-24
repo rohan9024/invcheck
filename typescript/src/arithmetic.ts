@@ -85,7 +85,7 @@ export function verifyNormalizedInvoice(
     computedSubtotal = computedSubtotal.round(decimals, rounding);
 
   // 2. Subtotal Check: sum(items.lineTotal) == subtotal
-  if (inv.subtotal !== undefined) {
+  if (inv.subtotal !== undefined && items.length > 0) {
     const subtotal = PreciseDecimal.from(inv.subtotal).round(decimals, rounding);
     if (computedSubtotal.sub(subtotal).abs().compare(tolerance) > 0) {
       errors.push({
@@ -153,6 +153,14 @@ export function verifyNormalizedInvoice(
         discrepancy: extractedGrandTotal.sub(computedGrandTotal).toFixed(decimals)
       });
     }
+  } else {
+    errors.push({
+      code: 'INDETERMINATE_MISSING_TOTAL',
+      field: 'grandTotal',
+      severity: 'ERROR',
+      message: `Cannot verify invoice: grand total is missing. Need subtotal + tax + shipping - discount = total`,
+      expected: computedGrandTotal.toFixed(decimals)
+    });
   }
 
   // 5. Payment Due Check: paid + due == grandTotal
@@ -236,6 +244,15 @@ export function verifyNormalizedInvoice(
   const penalty = errors.length * 25 + warnings.length * 5;
   const score = Math.max(0, Math.min(100, 100 - (penalty / Math.max(1, totalChecks)) * 10));
 
+  const indeterminate = errors.some(error => error.code === 'INDETERMINATE_MISSING_TOTAL');
+  const verdict = indeterminate ? 'INDETERMINATE' : (errors.length > 0 ? 'FAIL' : 'PASS');
+  const riskVerdict = indeterminate ? 'REVIEW_REQUIRED' : (errors.length > 0 ? 'BLOCKED' : (warnings.length > 0 ? 'WARNING' : 'PASS'));
+  const invcheckScore = Math.max(0, Math.min(100, 100 - errors.length * 25 - warnings.length * 5 - (indeterminate ? 35 : 0)));
+  const discrepancyTotal = errors.reduce((sum, error) => sum.add(error.discrepancy ? PreciseDecimal.from(error.discrepancy).abs() : PreciseDecimal.from(0)), PreciseDecimal.from(0));
+  const moneyAtRisk: Record<string, string> = (discrepancyTotal.isPositive() || indeterminate)
+    ? { [inv.currency || 'UNKNOWN']: (discrepancyTotal.isPositive() ? discrepancyTotal.toFixed(decimals) : computedGrandTotal.toFixed(decimals)) }
+    : {};
+
   const report: VerificationReport = {
     isValid: errors.length === 0,
     score: Math.round(score),
@@ -250,10 +267,14 @@ export function verifyNormalizedInvoice(
     },
     mode: options.mode ?? 'strict',
     status: errors.length === 0 ? 'VALID' : 'INVALID',
-    triage: errors.length === 0 ? 'AUTO_APPROVE' : 'HUMAN_ESCALATE',
+    triage: verdict === 'PASS' ? 'AUTO_APPROVE' : 'HUMAN_ESCALATE',
     findings: [...errors, ...warnings],
     provenance: inv.provenance ?? {},
     normalizedInvoice: inv,
+    verdict,
+    riskVerdict,
+    invcheckScore,
+    moneyAtRisk,
   };
   report.auditReceipt = makeAuditReceipt(inv.raw, report.summary, [], errors.map(error => error.code));
   return report;

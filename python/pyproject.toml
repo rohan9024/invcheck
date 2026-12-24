@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "invcheck"
-version = "2.1.0"
+version = "3.0.0"
 description = "PIP-first deterministic financial integrity, AI-extraction verification, and e-invoice pre-flight engine."
 readme = "README.md"
 requires-python = ">=3.10"
@@ -49,4 +49,4 @@ invcheck = "invcheck.pytest_plugin"
 where = ["src"]
 
 [tool.setuptools.package-data]
-invcheck = ["py.typed", "skills/invcheck/*.md", "skills/invcheck/references/*.md"]
+invcheck = ["py.typed", "skills/invcheck/*.md", "skills/invcheck/references/*.md", "fixtures/invoicebench/*.json", "fixtures/invoicebench/*.md"]

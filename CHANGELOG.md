@@ -1,5 +1,10 @@
 # Changelog
 
+## 3.0.0
+
+- Added the zero-dependency Financial Trust Engine layer: evidence graphs, dual-extractor reconciliation, local supplier memory, versioned compliance packs, SEPA payment reconciliation, policy-as-code, fail-closed HMAC authorization, offline evaluation/learning, mock invoices, portable audit bundles, and cryptographic badges.
+- Added honest `PASS` / `FAIL` / `INDETERMINATE` verdicts, risk verdicts, money-at-risk reporting, alias normalization, wrapper provenance preservation, and math-only default verification.
+
 ## 2.1.0
 
 - Added pytest11 assertion/evaluation gates, bundled Agent Skill installation, deterministic UBL/CII XML generation, XSS-safe HTML reports, dataframe/DuckDB bridges, stdlib HTTP serving, and lazy FastAPI integration.

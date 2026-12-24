@@ -16,6 +16,9 @@ MCP_TOOLS = [
     {"name": "invcheck_audit_hybrid_pdf", "description": "Cross-audit embedded legal XML against visual extraction.", "annotations": {"readOnlyHint": True, "idempotentHint": True}, "inputSchema": {"type": "object", "properties": {"pdf": {"type": "string"}, "visual_invoice": {"type": "object"}}, "required": ["pdf"]}},
     {"name": "invcheck_match", "description": "Deterministic invoice/PO/GRN reconciliation.", "annotations": {"readOnlyHint": True, "idempotentHint": True}, "inputSchema": {"type": "object", "properties": {"invoice": {"type": "object"}, "purchase_order": {"type": "object"}, "goods_receipt": {"type": "object"}}, "required": ["invoice", "purchase_order"]}},
     {"name": "invcheck_check_id", "description": "Offline identifier format and checksum check.", "annotations": {"readOnlyHint": True, "idempotentHint": True}, "inputSchema": {"type": "object", "properties": {"value": {"type": "string"}, "kind": {"type": "string"}}, "required": ["value"]}},
+    {"name": "invcheck_score", "description": "Return an offline invcheck score and money-at-risk summary.", "annotations": {"readOnlyHint": True, "idempotentHint": True}, "inputSchema": {"type": "object", "properties": {"invoice_json": {"type": "object"}}, "required": ["invoice_json"]}},
+    {"name": "invcheck_evidence_graph", "description": "Build an explainable evidence graph for an invoice.", "annotations": {"readOnlyHint": True, "idempotentHint": True}, "inputSchema": {"type": "object", "properties": {"invoice_json": {"type": "object"}, "representations": {"type": "array"}}, "required": ["invoice_json"]}},
+    {"name": "invcheck_validate_compliance", "description": "Run a version-pinned preflight or explicitly configured official bridge.", "annotations": {"readOnlyHint": True, "idempotentHint": True}, "inputSchema": {"type": "object", "properties": {"invoice_json": {"type": "object"}, "standard": {"type": "string"}, "validator": {"type": "string"}}, "required": ["invoice_json"]}},
 ]
 
 def handle_mcp_call(name: str, args: Dict[str, Any]) -> Any:
@@ -39,6 +42,15 @@ def handle_mcp_call(name: str, args: Dict[str, Any]) -> Any:
     if name == "invcheck_validate_einvoice": return validate_einvoice(payload, pack=args.get("pack", "en16931"))
     if name == "invcheck_match": return match_documents(args.get("invoice", {}), args.get("purchase_order", {}), args.get("goods_receipt"))
     if name == "invcheck_check_id": return check_tax_id(args.get("value"), args.get("kind", "vat"))
+    if name == "invcheck_score":
+        reports = [verify(item) for item in (payload if isinstance(payload, list) else [payload])]
+        return {"cases": len(reports), "average_invcheck_score": sum(item.invcheck_score for item in reports) / max(1, len(reports)), "money_at_risk": {currency: amount for report in reports for currency, amount in report.money_at_risk.items()}, "verdicts": {verdict: sum(item.verdict == verdict for item in reports) for verdict in ("PASS", "FAIL", "INDETERMINATE")}}
+    if name == "invcheck_evidence_graph":
+        from .evidence_graph import build_evidence_graph
+        return build_evidence_graph(payload, args.get("representations", [])).to_dict()
+    if name == "invcheck_validate_compliance":
+        from .packs import validate_compliance
+        return validate_compliance(payload, standard=args.get("standard"), validator=args.get("validator", "auto"))
     if name == "invcheck_audit_hybrid_pdf":
         from .hybrid import verify_hybrid_pdf
         return verify_hybrid_pdf(args.get("pdf"), args.get("visual_invoice"))
@@ -51,7 +63,7 @@ def serve_stdio() -> None:
             req = json.loads(line)
             result: Any = {}
             method = req.get("method")
-            if method == "initialize": result = {"protocolVersion": "2025-06-18", "capabilities": {"tools": {}}, "serverInfo": {"name": "invcheck", "version": "2.0.0"}}
+            if method == "initialize": result = {"protocolVersion": "2025-06-18", "capabilities": {"tools": {}}, "serverInfo": {"name": "invcheck", "version": "3.0.0"}}
             elif method == "tools/list": result = {"tools": MCP_TOOLS}
             elif method == "tools/call": result = handle_mcp_call(req["params"]["name"], req["params"].get("arguments", {}))
             else: result = {}

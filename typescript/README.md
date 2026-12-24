@@ -1,4 +1,4 @@
-# invcheck 2.1.0 for TypeScript
+# invcheck 3.0.0 for TypeScript — The Financial Trust Engine for AI
 
 Zero-runtime-dependency deterministic financial integrity and e-invoice pre-flight verification.
 

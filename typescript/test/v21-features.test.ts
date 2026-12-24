@@ -15,6 +15,6 @@ test('v2.1 accounting, fuzz, forensic, telemetry, and doctor surfaces', () => {
   assert.equal(reconcilePayouts([INVOICE], [{ reference: 'V21-1', amount: '119.00', currency: 'EUR' }]).summary.matched, 1);
   assert.equal(generateFuzzSuite(INVOICE, 11).length, 11);
   assert.equal(analyzeInvoiceBatch([INVOICE]).benford.status, 'insufficient_sample');
-  const report = checkFile(JSON.stringify(INVOICE)); const attrs = toOtelAttributes(report); assert.equal(attrs['invcheck.version'], '2.1.0'); assert.ok(toW3cProv(report).entity);
-  assert.equal(doctor().version, '2.1.0');
+  const report = checkFile(JSON.stringify(INVOICE)); const attrs = toOtelAttributes(report); assert.equal(attrs['invcheck.version'], '3.0.0'); assert.ok(toW3cProv(report).entity);
+  assert.equal(doctor().version, '3.0.0');
 });

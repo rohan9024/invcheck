@@ -68,13 +68,14 @@ function findValue(obj: Record<string, unknown>, aliases: string[]): unknown {
  */
 export function normalizeInvoice(rawInput: Record<string, unknown>): NormalizedInvoice {
   let root = rawInput;
+  const wrapperMetadata: Record<string, unknown> = {};
 
-  // Unnest if wrapped in common envelopes
-  for (const envelope of ['invoice', 'document', 'data', 'extraction', 'result', 'body']) {
-    if (root[envelope] && typeof root[envelope] === 'object' && !Array.isArray(root[envelope])) {
-      root = root[envelope] as Record<string, unknown>;
-      break;
-    }
+  // Unnest common envelopes while preserving outer metadata/provenance.
+  while (true) {
+    const envelope = ['invoice', 'document', 'data', 'extraction', 'result', 'body'].find(key => root[key] && typeof root[key] === 'object' && !Array.isArray(root[key]));
+    if (!envelope) break;
+    for (const [key, value] of Object.entries(root)) if (key !== envelope) wrapperMetadata[key] = value;
+    root = root[envelope] as Record<string, unknown>;
   }
 
   // 1. Line Items
@@ -88,7 +89,7 @@ export function normalizeInvoice(rawInput: Record<string, unknown>): NormalizedI
 
       const quantity = parseCleanNumber(findValue(row, ['quantity', 'qty', 'count', 'units', 'Quantity', 'QTY'])) ?? '1';
       const unitPrice = parseCleanNumber(findValue(row, ['unit_price', 'unitPrice', 'price', 'rate', 'UnitPrice', 'unit_cost', 'cost'])) ?? '0';
-      let lineTotal = parseCleanNumber(findValue(row, ['line_total', 'total', 'lineTotal', 'amount', 'TotalPrice', 'extended_price', 'row_total', 'price_total']));
+      let lineTotal = parseCleanNumber(findValue(row, ['line_total', 'total', 'lineTotal', 'amount', 'total_price', 'TotalPrice', 'extended_price', 'row_total', 'price_total']));
 
       if (lineTotal === undefined) {
         lineTotal = PreciseDecimal.from(quantity).mul(PreciseDecimal.from(unitPrice)).toFixed(8);
@@ -111,7 +112,7 @@ export function normalizeInvoice(rawInput: Record<string, unknown>): NormalizedI
 
   // 2. Document Totals
   const subtotal = parseCleanNumber(findValue(root, ['subtotal', 'sub_total', 'net_amount', 'net_total', 'taxable_amount', 'SubTotal', 'total_net']));
-  const taxTotal = parseCleanNumber(findValue(root, ['tax_total', 'tax', 'total_tax', 'vat_total', 'vat_amount', 'TotalTax', 'total_vat']));
+  const taxTotal = parseCleanNumber(findValue(root, ['tax_total', 'tax', 'vat', 'total_tax', 'vat_total', 'vat_amount', 'TotalTax', 'total_vat']));
   const grandTotal = parseCleanNumber(findValue(root, ['grand_total', 'total', 'total_amount', 'gross_amount', 'gross_total', 'amount_due', 'InvoiceTotal', 'total_gross']));
   const shippingAmount = parseCleanNumber(findValue(root, ['shipping', 'shipping_fee', 'freight', 'delivery_fee', 'postage']));
   const discountAmount = parseCleanNumber(findValue(root, ['discount', 'total_discount', 'document_discount', 'order_discount']));
@@ -144,7 +145,8 @@ export function normalizeInvoice(rawInput: Record<string, unknown>): NormalizedI
   return {
     invoiceId: String(findValue(root, ['invoice_id', 'invoice_number', 'invoice_no', 'number', 'InvoiceId']) || ''),
     invoiceDate: String(findValue(root, ['invoice_date', 'issue_date', 'date', 'InvoiceDate']) || ''),
-    supplierName: String(findValue(root, ['supplier_name', 'vendor_name', 'seller_name', 'vendor']) || ''),
+    supplierName: String(findValue(root, ['supplier_name', 'vendor_name', 'seller_name', 'vendor', 'supplier', 'seller']) || ''),
+    customerName: String(findValue(root, ['customer_name', 'buyer_name', 'client_name', 'customer', 'client', 'buyer']) || ''),
     currency: String(findValue(root, ['currency', 'currency_code', 'iso_currency']) || ''),
     subtotal,
     taxTotal,
@@ -164,7 +166,20 @@ export function normalizeInvoice(rawInput: Record<string, unknown>): NormalizedI
       ein: ein || undefined,
       abn: abn || undefined,
     },
-    raw: root,
-    provenance: (root.provenance && typeof root.provenance === 'object') ? root.provenance as Record<string, unknown> : undefined
+    raw: rawInput,
+    provenance: {
+      ...((root.provenance && typeof root.provenance === 'object') ? root.provenance as Record<string, unknown> : {}),
+      ...(Object.keys(wrapperMetadata).length ? { wrapper_metadata: wrapperMetadata } : {})
+    },
+    providedFields: ['invoiceId', 'invoiceDate', 'supplierName', 'customerName', 'subtotal', 'taxTotal', 'grandTotal', 'items'].filter(field => {
+      const aliases: Record<string, string[]> = {
+        invoiceId: ['invoice_id', 'invoice_number', 'number'], invoiceDate: ['invoice_date', 'issue_date', 'date'],
+        supplierName: ['supplier_name', 'vendor_name', 'seller_name', 'vendor', 'supplier', 'seller'],
+        customerName: ['customer_name', 'buyer_name', 'client_name', 'customer', 'client', 'buyer'],
+        subtotal: ['subtotal', 'sub_total', 'net_amount'], taxTotal: ['tax_total', 'tax', 'vat', 'vat_amount'],
+        grandTotal: ['grand_total', 'total', 'total_amount'], items: ['items', 'line_items', 'lines']
+      };
+      return findValue(root, aliases[field] ?? []) !== undefined;
+    })
   };
 }

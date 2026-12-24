@@ -11,17 +11,17 @@ from typing import Any, Dict, List, Optional, Union
 from invcheck.types import CanonicalInvoice, LineItem
 
 ALIASES = {
-    "invoice_number": ["invoice_number", "invoice_id", "inv_no", "inv_num", "bill_no", "facture_no", "document_id"],
+    "invoice_number": ["invoice_number", "invoice_id", "number", "inv_no", "inv_num", "bill_no", "facture_no", "document_id"],
     "invoice_date": ["invoice_date", "inv_date", "bill_date", "issue_date", "date"],
     "due_date": ["due_date", "payment_due_date", "payment_date", "payable_by"],
     "currency": ["currency", "curr", "currency_code", "doc_currency"],
-    "supplier_name": ["supplier_name", "vendor_name", "seller_name", "biller", "company_name", "vendor"],
+    "supplier_name": ["supplier_name", "vendor_name", "seller_name", "biller", "company_name", "vendor", "supplier", "seller"],
     "supplier_vat": ["supplier_vat", "vendor_vat", "vat_number", "tax_id", "gstin", "vat_id"],
     "supplier_iban": ["supplier_iban", "iban", "bank_account", "account_number"],
-    "customer_name": ["customer_name", "buyer_name", "client_name", "bill_to_name"],
+    "customer_name": ["customer_name", "buyer_name", "client_name", "bill_to_name", "customer", "client", "buyer"],
     "customer_vat": ["customer_vat", "buyer_vat", "client_vat", "customer_tax_id"],
     "subtotal": ["subtotal", "sub_total", "net_amount", "net_total", "taxable_amount", "base_amount"],
-    "tax_total": ["tax_total", "tax_amount", "vat_amount", "total_tax", "vat_total", "taxes"],
+    "tax_total": ["tax_total", "tax", "tax_amount", "vat", "vat_amount", "total_tax", "vat_total", "taxes"],
     "discount_total": ["discount_total", "discount", "rebate", "allowance"],
     "shipping_amount": ["shipping_amount", "shipping", "freight", "delivery_fee"],
     "grand_total": ["grand_total", "total", "total_amount", "gross_amount", "invoice_total", "amount_due_total"],
@@ -252,14 +252,20 @@ def normalize_invoice(payload: Union[Dict[str, Any], str, Path]) -> CanonicalInv
     """Universal parser that ingests Textract, Azure, raw LLM strings, XML, or standard dicts."""
     if isinstance(payload, CanonicalInvoice):
         return copy.deepcopy(payload)
+    original_data: Dict[str, Any] | None = None
     if isinstance(payload, Path) or (isinstance(payload, str) and (payload.endswith(".json") or payload.endswith(".xml"))):
         p = Path(payload)
-        if p.exists():
-            text = p.read_text(encoding="utf-8-sig")
-            if p.suffix.lower() == ".xml":
-                return from_xml_invoice(text)
-            data = json.loads(text.lstrip("\ufeff"))
-        else:
+        try:
+            if p.exists():
+                text = p.read_text(encoding="utf-8-sig")
+                if p.suffix.lower() == ".xml":
+                    return from_xml_invoice(text)
+                data = json.loads(text.lstrip("\ufeff"))
+            else:
+                data = json.loads(str(payload).lstrip("\ufeff"))
+        except (OSError, ValueError):
+            # A long JSON/XML string can look path-like to pathlib. Treat it
+            # as content when the filesystem rejects the path probe.
             data = json.loads(str(payload).lstrip("\ufeff"))
     elif isinstance(payload, str):
         trimmed = payload.strip().lstrip("\ufeff")
@@ -280,6 +286,20 @@ def normalize_invoice(payload: Union[Dict[str, Any], str, Path]) -> CanonicalInv
     else:
         raise ValueError(f"Unsupported payload type: {type(payload)}")
 
+    if not isinstance(data, dict):
+        raise ValueError("Invoice payload must be a JSON object")
+    original_data = copy.deepcopy(data)
+
+    # Transparently unwrap common extraction envelopes, while retaining every
+    # outer field as provenance instead of silently discarding metadata.
+    envelope_metadata: Dict[str, Any] = {}
+    while True:
+        envelope_key = next((key for key in ("invoice", "data", "document", "extraction", "result", "body") if isinstance(data.get(key), dict)), None)
+        if envelope_key is None:
+            break
+        envelope_metadata.update({key: value for key, value in data.items() if key != envelope_key})
+        data = data[envelope_key]
+
     # Check for vendor-specific schemas
     if "ExpenseDocuments" in data:
         return from_aws_textract(data)
@@ -287,11 +307,12 @@ def normalize_invoice(payload: Union[Dict[str, Any], str, Path]) -> CanonicalInv
         return from_azure_doc_ai(data)
 
     # Standard fuzzy normalization
-    inv = CanonicalInvoice(raw_payload=data)
+    inv = CanonicalInvoice(raw_payload=original_data)
     for canonical, candidate_names in ALIASES.items():
         found = _find_key(data, candidate_names)
         if found is not None:
             setattr(inv, canonical, data[found])
+            inv.provided_fields.add(canonical)
 
     raw_items = inv.line_items if isinstance(inv.line_items, list) else []
     normalized_items: List[LineItem] = []
@@ -300,7 +321,7 @@ def normalize_invoice(payload: Union[Dict[str, Any], str, Path]) -> CanonicalInv
             d_key = _find_key(item, ["description", "desc", "name", "item"])
             q_key = _find_key(item, ["quantity", "qty", "count"])
             p_key = _find_key(item, ["unit_price", "price", "rate"])
-            t_key = _find_key(item, ["line_total", "total", "amount"])
+            t_key = _find_key(item, ["line_total", "total", "amount", "total_price"])
             disc_key = _find_key(item, ["discount"])
 
             desc = str(item[d_key]) if d_key else "Item"
@@ -335,7 +356,16 @@ def normalize_invoice(payload: Union[Dict[str, Any], str, Path]) -> CanonicalInv
         inv.tax_inclusive = data["tax_inclusive"]
     elif str(data.get("tax_inclusive", "")).lower() in {"true", "false"}:
         inv.tax_inclusive = str(data["tax_inclusive"]).lower() == "true"
-    inv.provenance = data.get("provenance", {}) if isinstance(data.get("provenance", {}), dict) else {}
+    provenance = dict(data.get("provenance", {})) if isinstance(data.get("provenance", {}), dict) else {}
+    outer_provenance = envelope_metadata.get("provenance")
+    if isinstance(outer_provenance, dict):
+        provenance = {**outer_provenance, **provenance}
+    if envelope_metadata:
+        provenance["wrapper_metadata"] = {key: value for key, value in envelope_metadata.items() if key != "provenance"}
+    inv.provenance = provenance
+    supplied_evidence = data.get("field_evidence")
+    if isinstance(supplied_evidence, dict):
+        inv.field_evidence = copy.deepcopy(supplied_evidence)
 
     return inv
 

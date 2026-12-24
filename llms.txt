@@ -1,4 +1,4 @@
-# invcheck 2.1.0
+# invcheck 3.0.0 — The Financial Trust Engine for AI
 
 `invcheck` is a zero-runtime-dependency Python/TypeScript financial integrity and e-invoice pre-flight engine. It verifies exact arithmetic, extraction evidence, identifiers, payment QR data, safe UBL/CII XML, EN 16931 profiles, invoice/PO/GRN matching, guarded repairs, DATEV accounting exports, deterministic fuzz cases, AP forensic signals, and provenance telemetry.
 

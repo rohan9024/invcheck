@@ -1,0 +1,24 @@
+package:
+  name: invcheck
+  version: 3.0.0
+
+source:
+  url: https://pypi.org/packages/source/i/invcheck/invcheck-3.0.0.tar.gz
+
+build:
+  noarch: python
+  number: 0
+  script: python -m pip install . -vv
+
+requirements:
+  host:
+    - python >=3.10
+    - pip
+    - setuptools >=77
+  run:
+    - python >=3.10
+
+about:
+  home: https://github.com/rohan9024/invcheck
+  license: MIT
+  summary: The Financial Trust Engine for AI

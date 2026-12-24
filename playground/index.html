@@ -1,11 +1,12 @@
 <!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>invcheck local playground</title>
-<style>body{font:16px system-ui;max-width:900px;margin:2rem auto;padding:0 1rem;background:#0f172a;color:#e2e8f0}textarea,pre{width:100%;min-height:180px;background:#1e293b;color:#e2e8f0;border:1px solid #475569;padding:1rem;box-sizing:border-box}button{padding:.6rem 1rem;margin:.5rem 0;border:0;border-radius:.4rem;background:#38bdf8;color:#082f49}#drop{border:2px dashed #64748b;padding:2rem;text-align:center;border-radius:.5rem}</style>
-<h1>invcheck playground</h1>
+<title>invcheck local playground — Break invcheck</title>
+<style>body{font:16px system-ui;max-width:900px;margin:2rem auto;padding:0 1rem;background:#0f172a;color:#e2e8f0}textarea,pre{width:100%;min-height:180px;background:#1e293b;color:#e2e8f0;border:1px solid #475569;padding:1rem;box-sizing:border-box}button{padding:.6rem 1rem;margin:.5rem .35rem .5rem 0;border:0;border-radius:.4rem;background:#38bdf8;color:#082f49}input[type=range]{width:260px;vertical-align:middle}#drop{border:2px dashed #64748b;padding:2rem;text-align:center;border-radius:.5rem}.card{background:#1e293b;border:1px solid #475569;border-radius:.5rem;padding:1rem;margin:1rem 0}.badge{display:inline-block;padding:.35rem .6rem;border-radius:.35rem;background:#16a34a;color:#fff}.failed{background:#dc2626}.review{background:#d97706}.privacy{color:#93c5fd}</style>
+<h1>invcheck playground — Break invcheck</h1>
 <p>All processing stays in this browser tab. No upload or network request is performed.</p>
+<div class="card"><strong>Invoice Corruption Challenge</strong> — <span id="challenge">0 / 10 issues detected</span><br><label>Corruptions <input id="corruption" type="range" min="0" max="10" value="0"><output id="corruptionValue">0</output></label><br><button id="sample">Load sample</button><button id="challengeBtn">Apply challenge</button><label><input id="privacy" type="checkbox"> Privacy redact</label></div>
 <div id="drop">Drop JSON or XML here, or choose a file <input id="file" type="file" accept=".json,.xml,.csv,.pdf"></div>
 <textarea id="input" placeholder='{"line_items":[{"quantity":2,"unit_price":"10.00","line_total":"20.00"}],"subtotal":"20.00","tax_total":"0","grand_total":"20.00"}'></textarea>
-<button id="verify">Verify locally</button><button id="export">Export HTML report</button><pre id="output">Waiting for input…</pre>
+<button id="verify">Verify locally</button><button id="export">Export HTML report</button><div id="badge"></div><pre id="output">Waiting for input…</pre><div class="card"><strong>Copy-paste code generator</strong><pre id="code">Run a verification to generate Python and TypeScript snippets.</pre></div>
 <script src="app.js"></script>

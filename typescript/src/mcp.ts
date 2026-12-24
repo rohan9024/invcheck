@@ -118,7 +118,7 @@ export async function serveMcp(): Promise<void> {
       if (Buffer.byteLength(line, 'utf8') > 1_000_000) throw new Error('MCP payload exceeds 1 MB safety limit');
       const request = JSON.parse(line) as { id?: unknown; method?: string; params?: Record<string, unknown> };
       let result: unknown = {};
-      if (request.method === 'initialize') result = { protocolVersion: '2025-06-18', capabilities: { tools: {} }, serverInfo: { name: 'invcheck', version: '2.0.0' } };
+      if (request.method === 'initialize') result = { protocolVersion: '2025-06-18', capabilities: { tools: {} }, serverInfo: { name: 'invcheck', version: '3.0.0' } };
       else if (request.method === 'tools/list') result = { tools: MCP_TOOLS };
       else if (request.method === 'tools/call') result = await handleMcpCall(String(request.params?.name), (request.params?.arguments ?? {}) as Record<string, unknown>);
       console.log(JSON.stringify({ jsonrpc: '2.0', id: request.id ?? null, result }));

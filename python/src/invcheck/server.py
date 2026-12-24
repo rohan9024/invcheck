@@ -10,7 +10,7 @@ from typing import Any
 from urllib.parse import urlparse
 
 OPENAPI = {
-    "openapi": "3.0.3", "info": {"title": "invcheck", "version": "2.1.0"},
+    "openapi": "3.0.3", "info": {"title": "invcheck", "version": "3.0.0"},
     "paths": {path: {"post": {"responses": {"200": {"description": "invcheck result"}, "413": {"description": "payload too large"}}}} for path in ("/v1/verify", "/v1/repair", "/v1/check-file", "/v1/convert", "/v1/match", "/v1/ids/check")},
 }
 
@@ -47,7 +47,7 @@ def _dispatch(path: str, body: dict[str, Any]) -> Any:
 
 
 class _Handler(BaseHTTPRequestHandler):
-    server_version = "invcheck/2.1.0"
+    server_version = "invcheck/3.0.0"
 
     def _send(self, status: int, payload: Any, content_type: str = "application/json") -> None:
         if isinstance(payload, dict) and "type" in payload and "status" in payload:
@@ -58,7 +58,7 @@ class _Handler(BaseHTTPRequestHandler):
 
     def do_GET(self) -> None:  # noqa: N802
         path = urlparse(self.path).path
-        if path == "/health": self._send(200, {"status": "ok", "version": "2.1.0", "zero_runtime_dependencies": True})
+        if path == "/health": self._send(200, {"status": "ok", "version": "3.0.0", "zero_runtime_dependencies": True})
         elif path == "/openapi.json": self._send(200, OPENAPI)
         elif path == "/docs": self._send(200, b"<!doctype html><meta charset='utf-8'><title>invcheck API</title><h1>invcheck API</h1><p>POST JSON to /v1/verify, /v1/repair, /v1/check-file, /v1/convert, /v1/match, or /v1/ids/check.</p>", "text/html; charset=utf-8")
         else: self._send(404, _problem(404, "unknown endpoint"))

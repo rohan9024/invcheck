@@ -2,7 +2,7 @@
 
 1. Update the version in Python, TypeScript, n8n, and `server.json`.
 2. Run Python and TypeScript tests, artifact checks, and benchmarks.
-3. Commit and create a tag such as `v1.3.0`.
+3. Commit and create a tag such as `v3.0.0`.
 4. Push the branch and tag.
 5. Configure PyPI Trusted Publishing for `.github/workflows/release.yml`, environment `pypi`.
 6. Configure npm Trusted Publishing for the same repository/workflow.

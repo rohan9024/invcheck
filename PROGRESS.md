@@ -1,4 +1,8 @@
-# invcheck 2.1 execution progress
+# invcheck 3.0 execution progress
+
+## v3.0 trust-engine extension
+
+Core v3.0 implementation is in progress. The v2.1 baseline remains green while the four mandatory compatibility fixes and stdlib-only trust-engine modules are added behind backward-compatible APIs.
 
 ## Phase 0 — repository audit
 
