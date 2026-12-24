@@ -41,6 +41,7 @@ def _subset_yaml(text: str) -> dict[str, Any]:
         pass
     result: dict[str, Any] = {}
     current_list: list[dict[str, Any]] | None = None
+    current_item: dict[str, Any] | None = None
     for raw in text.splitlines():
         line = raw.split("#", 1)[0].rstrip()
         if not line.strip():
@@ -50,22 +51,30 @@ def _subset_yaml(text: str) -> dict[str, Any]:
             if current_list is None:
                 continue
             item_text = stripped[1:].strip()
+            current_item = {}
             if ":" in item_text:
                 key, value = item_text.split(":", 1)
-                current_list.append({key.strip(): _scalar(value)})
+                current_item[key.strip()] = _scalar(value)
             else:
-                current_list.append({"value": _scalar(item_text)})
+                current_item["value"] = _scalar(item_text)
+            current_list.append(current_item)
             continue
         if ":" not in stripped:
             continue
         key, value = stripped.split(":", 1)
         key, value = key.strip(), value.strip()
+        indent = len(line) - len(line.lstrip())
+        if current_list is not None and current_item is not None and indent > 0:
+            current_item[key] = _scalar(value)
+            continue
         if not value:
             current_list = []
             result[key] = current_list
+            current_item = None
         else:
             result[key] = _scalar(value)
             current_list = None
+            current_item = None
     return result
 
 

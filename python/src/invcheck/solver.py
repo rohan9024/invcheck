@@ -67,6 +67,14 @@ def solve_and_heal(invoice: CanonicalInvoice) -> Tuple[CanonicalInvoice, List[st
         grand_total=invoice.grand_total,
         amount_paid=invoice.amount_paid,
         amount_due=invoice.amount_due,
+        withholding_tax=invoice.withholding_tax,
+        retention_amount=invoice.retention_amount,
+        tax_inclusive=invoice.tax_inclusive,
+        tax_brackets=list(invoice.tax_brackets),
+        field_evidence=dict(invoice.field_evidence),
+        compliance_profile=invoice.compliance_profile,
+        provenance=dict(invoice.provenance),
+        provided_fields=set(invoice.provided_fields),
         raw_payload=invoice.raw_payload
     )
     fixes: List[str] = []

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
@@ -26,15 +27,22 @@ class SupplierMemory:
                 supplier_id TEXT NOT NULL,
                 invoice_id TEXT,
                 iban TEXT,
+                bic TEXT,
                 tax_id TEXT,
                 currency TEXT,
                 total REAL,
+                invoice_pattern TEXT,
+                payment_terms TEXT,
                 submitted_at TEXT NOT NULL,
                 payload_json TEXT NOT NULL
             );
             CREATE INDEX IF NOT EXISTS idx_supplier_events_supplier ON supplier_events(supplier_id);
             """
         )
+        existing_columns = {row[1] for row in self.connection.execute("PRAGMA table_info(supplier_events)").fetchall()}
+        for column, definition in (("bic", "TEXT"), ("invoice_pattern", "TEXT"), ("payment_terms", "TEXT")):
+            if column not in existing_columns:
+                self.connection.execute(f"ALTER TABLE supplier_events ADD COLUMN {column} {definition}")
         self.connection.commit()
 
     @staticmethod
@@ -46,9 +54,13 @@ class SupplierMemory:
         normalized = normalize_invoice(invoice)
         supplier_id = self.supplier_id(normalized)
         timestamp = submitted_at or datetime.now(timezone.utc).isoformat()
+        payload = normalized.raw_payload or {}
+        bic = payload.get("bic") or payload.get("supplier_bic") if isinstance(payload, Mapping) else None
+        payment_terms = payload.get("payment_terms") if isinstance(payload, Mapping) else None
+        invoice_pattern = re.sub(r"\d+", "{n}", str(normalized.invoice_number or ""))
         self.connection.execute(
-            "INSERT INTO supplier_events(supplier_id, invoice_id, iban, tax_id, currency, total, submitted_at, payload_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-            (supplier_id, normalized.invoice_number, normalized.supplier_iban, normalized.supplier_vat, normalized.currency, float(normalized.grand_total), timestamp, json.dumps(normalized.to_dict(), default=str, sort_keys=True)),
+            "INSERT INTO supplier_events(supplier_id, invoice_id, iban, bic, tax_id, currency, total, invoice_pattern, payment_terms, submitted_at, payload_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (supplier_id, normalized.invoice_number, normalized.supplier_iban, bic, normalized.supplier_vat, normalized.currency, float(normalized.grand_total), invoice_pattern, payment_terms, timestamp, json.dumps(normalized.to_dict(), default=str, sort_keys=True)),
         )
         self.connection.commit()
         return {"supplier_id": supplier_id, "recorded_at": timestamp}
@@ -64,12 +76,15 @@ class SupplierMemory:
             "supplier_id": supplier_id.casefold(),
             "sample_size": len(events),
             "known_ibans": sorted({row["iban"] for row in events if row["iban"]}),
+            "known_bics": sorted({row["bic"] for row in events if row["bic"]}),
             "known_tax_ids": sorted({row["tax_id"] for row in events if row["tax_id"]}),
             "currencies": sorted({row["currency"] for row in events if row["currency"]}),
             "invoice_totals": totals,
             "total_mean": mean(totals) if totals else None,
             "total_stddev": pstdev(totals) if len(totals) > 1 else None,
             "invoice_numbers": [row["invoice_id"] for row in events if row["invoice_id"]],
+            "invoice_number_patterns": sorted({row["invoice_pattern"] for row in events if row["invoice_pattern"]}),
+            "payment_terms": sorted({row["payment_terms"] for row in events if row["payment_terms"]}),
             "last_submitted_at": events[-1]["submitted_at"] if events else None,
             "benford": {"status": "insufficient_sample" if len(events) < 20 else "available", "sample_size": len(events)},
         }

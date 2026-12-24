@@ -1,6 +1,7 @@
 """invcheck: Production-grade invoice verification and self-healing engine."""
 
 from decimal import Decimal
+from functools import wraps
 from typing import Any, Dict, List, Optional, Union
 from pathlib import Path
 
@@ -182,6 +183,9 @@ def verify(
         money_at_risk=money_at_risk,
     )
     result.patches = repair_patches
+    for patch in result.patches:
+        if patch.get("op") == "replace":
+            patch["post_repair_verified"] = result.is_valid
     result.audit_receipt = make_audit_receipt(
         payload if not isinstance(payload, Path) else str(payload),
         invoice.to_dict(),
@@ -190,6 +194,33 @@ def verify(
         patches_applied=result.patches,
     )
     return result
+
+
+def heal(extracted_json: Any, **options: Any) -> dict[str, Any]:
+    """Run bounded deterministic repair and return an LLM-friendly result."""
+    report = verify(extracted_json, heal=True, **options)
+    repaired = report.repaired_invoice.to_dict() if report.repaired_invoice else report.normalized_invoice.to_dict() if report.normalized_invoice else extracted_json
+    return {
+        "invoice": repaired,
+        "report": report.to_dict(),
+        "llm_correction_prompt": report.to_llm_feedback(),
+        "invcheck_score": report.invcheck_score,
+        "risk_level": report.risk_verdict,
+    }
+
+
+def guard(function: Any = None, *, options: dict[str, Any] | None = None) -> Any:
+    """Decorate an extractor/tool so unverified invoice output cannot proceed."""
+    def decorator(fn: Any) -> Any:
+        @wraps(fn)
+        def wrapped(*args: Any, **kwargs: Any) -> Any:
+            payload = fn(*args, **kwargs)
+            report = verify(payload, **(options or {}))
+            if report.verdict != "PASS":
+                raise PermissionError(f"invcheck guard blocked output: {report.to_llm_feedback()}")
+            return payload
+        return wrapped
+    return decorator(function) if function is not None else decorator
 
 
 # Backward-compatible name used by the 1.0 API.
@@ -208,7 +239,7 @@ from invcheck.audit import create_audit_bundle, verify_audit_bundle
 
 
 __all__ = [
-    "verify", "verify_invoice",
+    "verify", "verify_invoice", "heal", "guard",
     "normalize_invoice",
     "from_aws_textract", "from_docling", "from_markitdown", "from_textract", "from_azure", "from_google_docai", "from_llm", "from_reducto", "from_veryfi", "from_mistral_ocr", "normalize_document", "register_extractor_adapter", "from_extractor",
     "from_azure_doc_ai",

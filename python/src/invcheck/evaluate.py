@@ -48,7 +48,17 @@ def evaluate_dataset(dataset: str | Path | Iterable[Mapping[str, Any]], *, basel
         if mismatches:
             failures.append({"fields": mismatches, "actual": actual.to_dict(), "expected": expected.to_dict()})
     accuracy = field_correct / max(1, field_total)
-    return {"cases": len(rows), "field_accuracy": accuracy, "exact_invoice_accuracy": exact / max(1, len(rows)), "mean_invcheck_score": sum(scores) / max(1, len(scores)), "failures": failures, "metrics": {"tax_accuracy": accuracy, "line_item_f1": None, "iban_accuracy": None, "evidence_coverage": None, "confidence_calibration": None, "latency_ms": None, "cost_per_invoice": None}}
+    result: dict[str, Any] = {"cases": len(rows), "field_accuracy": accuracy, "exact_invoice_accuracy": exact / max(1, len(rows)), "mean_invcheck_score": sum(scores) / max(1, len(scores)), "failures": failures, "metrics": {"tax_accuracy": accuracy, "line_item_f1": None, "iban_accuracy": None, "evidence_coverage": None, "confidence_calibration": None, "latency_ms": None, "cost_per_invoice": None}}
+    if baseline is not None and candidate is not None:
+        baseline_result = evaluate_dataset(baseline)
+        candidate_result = evaluate_dataset(candidate)
+        result["comparison"] = {
+            "baseline": baseline_result,
+            "candidate": candidate_result,
+            "regression": {key: candidate_result[key] - baseline_result[key] for key in ("field_accuracy", "exact_invoice_accuracy", "mean_invcheck_score")},
+            "status": "REGRESSION" if any(candidate_result[key] < baseline_result[key] for key in ("field_accuracy", "exact_invoice_accuracy", "mean_invcheck_score")) else "NO_REGRESSION",
+        }
+    return result
 
 
 def generate_regression_test(original: Any, corrected: Any, *, output: str | Path | None = None, test_name: str = "test_learned_case") -> str:

@@ -37,14 +37,21 @@ class InvoiceVerifier:
         from . import verify
         return verify(invoice, **options)
 
-    def authorize(self, invoice: Any, *, policy: Any = None, secret_key: str | bytes | None = None, require_human_over: float | None = None, human_approved: bool = False, expires_in: int = 900) -> dict[str, Any]:
+    def authorize(self, invoice: Any, *, policy: Any = None, compliance: str | None = None, secret_key: str | bytes | None = None, require_human_over: float | None = None, human_approved: bool = False, expires_in: int = 900) -> dict[str, Any]:
         key = secret_key.encode() if isinstance(secret_key, str) else secret_key or self.secret_key
         if not key:
             raise PaymentBlocked("MISSING_SECRET_KEY")
         normalized = normalize_invoice(invoice)
-        report = self.verify(invoice)
+        report = self.verify(invoice, compliance=compliance) if compliance else self.verify(invoice)
         if report.verdict != "PASS" or report.risk_verdict in {"BLOCKED", "REVIEW_REQUIRED"}:
             raise PaymentBlocked(f"VERIFICATION_{report.verdict}")
+        memory_result = None
+        if self.memory is not None:
+            memory_result = self.memory.assess(invoice)
+            actionable = [item for item in memory_result.get("reasons", []) if not (item.get("code") == "BENFORD_ANOMALY" and item.get("status") == "insufficient_sample")]
+            if actionable:
+                codes = ",".join(str(item.get("code")) for item in actionable)
+                raise PaymentBlocked(f"MEMORY_REVIEW_REQUIRED:{codes}")
         policy_result = None
         selected_policy = policy or self.policy
         if selected_policy is not None:
@@ -62,7 +69,7 @@ class InvoiceVerifier:
             "amount_minor_units": str(int(round(float(normalized.grand_total) * 100))),
             "currency": normalized.currency,
             "policy_version": (policy_result or {}).get("policy_version", "none"),
-            "compliance_status": normalized.compliance_profile,
+            "compliance_status": compliance or normalized.compliance_profile,
             "issued_at": now,
             "expires_at": now + expires_in,
             "nonce": secrets.token_urlsafe(18),
@@ -71,7 +78,7 @@ class InvoiceVerifier:
         body = _b64(canonical_json(payload).encode())
         signature = _b64(hmac.new(key, body.encode(), hashlib.sha256).digest())
         token = f"v1.{body}.{signature}"
-        return {"decision": "APPROVED", "token": token, "expires_at": payload["expires_at"], "invoice_hash": payload["invoice_hash"], "policy": policy_result}
+        return {"decision": "APPROVED", "token": token, "expires_at": payload["expires_at"], "invoice_hash": payload["invoice_hash"], "policy": policy_result, "memory": memory_result}
 
     def verify_authorization_token(self, token: str, invoice: Any, *, secret_key: str | bytes | None = None) -> dict[str, Any]:
         key = secret_key.encode() if isinstance(secret_key, str) else secret_key or self.secret_key

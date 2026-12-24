@@ -12,7 +12,7 @@ def _round(value: Decimal, rounding: str = "half_up") -> Decimal:
     return value.quantize(Decimal("0.01"), rounding=mode)
 
 def _patch(path: str, value: Any, old: Any, reason: str, classification: str, input_hash: str) -> List[Dict[str, Any]]:
-    metadata = {"rule_id": "MATH-REPAIR", "reason": reason, "classification": classification, "confidence": 1.0 if classification == "EXACT" else 0.8, "input_hash": input_hash, "evidence_ref": path}
+    metadata = {"rule_id": "MATH-REPAIR", "reason": reason, "classification": classification, "confidence": 1.0 if classification == "EXACT" else 0.8, "input_hash": input_hash, "evidence_ref": path, "original_value": old, "proposed_value": value, "affected_fields": [path], "preconditions": [f"{path} == {old!r}"], "post_repair_verified": False, "rollback_patch": {"op": "replace", "path": path, "value": old}}
     return [{"op": "test", "path": path, "value": old}, {"op": "replace", "path": path, "value": value, **metadata}]
 
 def suggest_patches(raw_input: Dict[str, Any], tolerance: float = 0.01, rounding: str = "half_up") -> List[Dict[str, Any]]:
