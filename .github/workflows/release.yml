@@ -33,15 +33,6 @@ jobs:
         with: {node-version: '22', registry-url: 'https://registry.npmjs.org'}
       - run: npm ci && npm test
         working-directory: typescript
-      - name: Require npm publish credential
-        shell: bash
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-        run: |
-          if [ -z "$NODE_AUTH_TOKEN" ]; then
-            echo "::error::Configure the repository NPM_TOKEN secret or npm Trusted Publishing before releasing."
-            exit 1
-          fi
       - run: npm publish --provenance --access public
         working-directory: typescript
         env:
